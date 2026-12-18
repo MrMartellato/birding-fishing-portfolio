@@ -45,123 +45,162 @@ function makeRng(seed: number) {
 
 type Layout = { slots: Slot[]; height: number }
 
-type Draft = {
+type RowCard = {
   key: string
-  row: number
   w: number
   h: number
-  xBase: number
-  jitterX: number
   rot: number
   depth: number
   bobDur: number
   bobDelay: number
 }
 
-// Hover scale in globals.css (1.32) means a hovered card extends 0.66*w from its centre
-const HOVER_SPREAD = 0.66
+// Hover scale in globals.css is 1.32, so a hovered card extends 0.16*w beyond
+// its resting left/right edge (and 0.66*w from its centre).
+const HOVER_EXTRA = 0.16
 
+/**
+ * Rows of floating cards are justified: every row is centred across the arena
+ * with equal gaps between cards and equal outer margins. If a row of wide
+ * cards plus hover clearance doesn't fit, the whole row shrinks slightly so
+ * spacing stays even instead of crowding one side.
+ */
 function computeLayout(items: GroupedPhoto[], width: number): Layout {
   if (width <= 0 || items.length === 0) return { slots: [], height: 0 }
 
   const compact = width < 640
   const maxCols = compact ? 2 : width < 900 ? 3 : 4
   const cols = Math.min(maxCols, Math.max(1, items.length))
-  const padX = compact ? 12 : 30
+  const padX = compact ? 14 : 30
   const padTop = compact ? 36 : 58
   const padBottom = compact ? 40 : 64
+  const rowGap = compact ? 46 : 78
+  const minGap = compact ? 12 : 28
+  const edgeMin = compact ? 2 : 6
 
-  const cellW = (width - padX * 2) / cols
+  const fullRowW = width - padX * 2
+  const cellW = fullRowW / cols
   const baseW =
     cols === 1
-      ? Math.min(width - padX * 2, compact ? 300 : 340)
-      : Math.max(compact ? 108 : 140, Math.min(268, cellW * 0.72))
+      ? Math.min(fullRowW, compact ? 300 : 340)
+      : Math.max(compact ? 104 : 136, Math.min(268, cellW * 0.72))
 
   const rows = Math.ceil(items.length / cols)
-  const rowHeights = Array.from({ length: rows }, () => baseW * 0.92)
-  const drafts: Draft[] = []
+  const slots: Slot[] = []
+  let cursor = padTop
 
-  items.forEach((item, index) => {
-    const rng = makeRng(hashString(item.key) ^ 0x9e3779b9)
-    const col = index % cols
-    const row = Math.floor(index / cols)
-    const remainingInRow = Math.min(cols, items.length - row * cols)
-    const rowOffset = remainingInRow < cols ? ((cols - remainingInRow) * cellW) / 2 : 0
+  for (let row = 0; row < rows; row++) {
+    const rowItems = items.slice(row * cols, row * cols + cols)
+    const n = rowItems.length
 
-    // Each card keeps its photo's natural aspect ratio — no cropping.
-    // Width grows with the aspect ratio (area stays roughly constant relative
-    // to a 4:5 portrait) so landscape photos don't look smaller than verticals.
-    const photo = item.latestPhoto
-    const aspect =
-      photo && photo.width > 0 && photo.height > 0 ? photo.width / photo.height : 0.8
-    const widthFactor = Math.sqrt(Math.min(aspect, 2.2) / 0.75)
+    // 1. Natural size of each card
+    const cards: RowCard[] = rowItems.map((item, i) => {
+      const index = row * cols + i
+      const rng = makeRng(hashString(item.key) ^ 0x9e3779b9)
+      const photo = item.latestPhoto
+      const aspect =
+        photo && photo.width > 0 && photo.height > 0 ? photo.width / photo.height : 0.8
+      // Width grows with aspect ratio (area stays roughly constant relative to
+      // a 4:5 portrait) so landscape photos don't look smaller than verticals.
+      const widthFactor = Math.sqrt(Math.min(aspect, 2.2) / 0.75)
+      const featured = index === 0 && cols > 1 && items.length > 1
+      let scale = featured ? 1.1 : 0.9 + rng() * 0.18
+      if (aspect > 2.1 || aspect < 0.58) scale = Math.min(scale, 0.95)
+      const w = baseW * widthFactor * scale
+      return {
+        key: item.key,
+        w,
+        h: w / aspect,
+        rot: (rng() - 0.5) * (compact ? 5 : 9),
+        depth: 0.45 + rng() * 0.85,
+        bobDur: 6.5 + rng() * 5.5,
+        bobDelay: -rng() * 8,
+      }
+    })
 
-    const featured = index === 0 && cols > 1 && items.length > 1
-    let scale = featured ? 1.1 : 0.9 + rng() * 0.18
-    if (aspect > 2.1 || aspect < 0.58) scale = Math.min(scale, 0.95)
-    let w = baseW * widthFactor * scale
-    let h = w / aspect
+    // 2. Row width: complete rows fill the arena; a partial last row is
+    //    proportionally narrower and centred.
+    const blockW = n === cols ? fullRowW : fullRowW * (n / cols)
+    const blockLeft = padX + (fullRowW - blockW) / 2
 
-    // A single wide plate shouldn't overflow the arena on narrow screens
-    if (cols === 1) {
-      const maxW = width - padX * 2 - 36
-      if (w > maxW) {
-        const fit = maxW / w
-        w *= fit
-        h *= fit
+    // 3. Shrink the row uniformly if cards + minimum gaps + edge clearance for
+    //    the 1.32x hover enlargement don't fit in the block.
+    const sumBefore = cards.reduce((sum, card) => sum + card.w, 0)
+    const edgeBefore = HOVER_EXTRA * (cards[0].w + cards[n - 1].w)
+    const needed = sumBefore + edgeBefore + edgeMin * 2 + minGap * Math.max(0, n - 1)
+    if (needed > blockW) {
+      const factor = blockW / needed
+      for (const card of cards) {
+        card.w *= factor
+        card.h *= factor
       }
     }
 
-    rowHeights[row] = Math.max(rowHeights[row], h + (compact ? 46 : 82))
+    // 4. Distribute the leftover space evenly: equal outer margins + equal gaps
+    //    when possible; otherwise give the outer edges their hover clearance
+    //    first and divide the rest evenly between the cards.
+    const sumW = cards.reduce((sum, card) => sum + card.w, 0)
+    const leftover = Math.max(0, blockW - sumW)
+    const leftReq = HOVER_EXTRA * cards[0].w + edgeMin
+    const rightReq = HOVER_EXTRA * cards[n - 1].w + edgeMin
 
-    drafts.push({
-      key: item.key,
-      row,
-      w,
-      h,
-      xBase: padX + col * cellW + cellW / 2 + rowOffset,
-      jitterX: (rng() - 0.5) * cellW * (compact ? 0.04 : 0.15),
-      rot: (rng() - 0.5) * (compact ? 5 : 10),
-      depth: 0.45 + rng() * 0.85,
-      bobDur: 6.5 + rng() * 5.5,
-      bobDelay: -rng() * 8,
-    })
-  })
-
-  const rowTops: number[] = []
-  let cursor = padTop
-  for (let row = 0; row < rows; row++) {
-    rowTops[row] = cursor
-    cursor += rowHeights[row]
-  }
-  const height = cursor + padBottom
-
-  const slots: Slot[] = drafts.map((draft) => {
-    const rng = makeRng(hashString(draft.key) ^ 0x51ed270b)
-    const jitterY = (rng() - 0.5) * rowHeights[draft.row] * (compact ? 0.05 : 0.11)
-
-    // Keep the card (including its 1.32x hover enlargement) inside the arena
-    const hoverHalfW = draft.w * HOVER_SPREAD
-    const hoverHalfH = Math.min(draft.h * HOVER_SPREAD, height / 2 - 4)
-    let x = draft.xBase + draft.jitterX
-    let y = rowTops[draft.row] + rowHeights[draft.row] / 2 + jitterY
-    x = Math.min(Math.max(x, hoverHalfW + 6), width - hoverHalfW - 6)
-    y = Math.min(Math.max(y, hoverHalfH + 6), height - hoverHalfH - 6)
-
-    return {
-      key: draft.key,
-      x,
-      y,
-      w: draft.w,
-      h: draft.h,
-      rot: draft.rot,
-      depth: draft.depth,
-      bobDur: draft.bobDur,
-      bobDelay: draft.bobDelay,
+    let leftMargin = leftover / 2
+    let rightMargin = leftover / 2
+    let gap = 0
+    if (n > 1) {
+      const evenGap = leftover / (n + 1)
+      if (evenGap >= Math.max(leftReq, rightReq)) {
+        leftMargin = evenGap
+        rightMargin = evenGap
+        gap = evenGap
+      } else {
+        leftMargin = leftReq
+        rightMargin = rightReq
+        gap = Math.max(0, (leftover - leftMargin - rightMargin) / (n - 1))
+      }
+    } else if (leftMargin < leftReq) {
+      // Single card: centre it, shrinking a touch if its hovered size is wider
+      // than the arena.
+      const fit = blockW / (cards[0].w + leftReq * 2)
+      cards[0].w *= fit
+      cards[0].h *= fit
+      leftMargin = rightMargin = (blockW - cards[0].w) / 2
     }
-  })
 
-  return { slots, height }
+    // 5. Place the row
+    const rowMaxH = Math.max(...cards.map((card) => card.h))
+    const rowH = rowMaxH + rowGap
+    let x = blockLeft + leftMargin
+
+    cards.forEach((card, i) => {
+      const rng = makeRng(hashString(card.key) ^ 0x51ed270b)
+      const jitterX = (rng() - 0.5) * (compact ? 3 : 5)
+      const jitterY = (rng() - 0.5) * rowH * (compact ? 0.05 : 0.1)
+      const hoverHalfW = (0.5 + HOVER_EXTRA) * card.w
+
+      let cx = x + card.w / 2 + jitterX
+      cx = Math.min(Math.max(cx, hoverHalfW + edgeMin), width - hoverHalfW - edgeMin)
+      const cy = cursor + rowH / 2 + jitterY
+
+      slots.push({
+        key: card.key,
+        x: cx,
+        y: cy,
+        w: card.w,
+        h: card.h,
+        rot: card.rot,
+        depth: card.depth,
+        bobDur: card.bobDur,
+        bobDelay: card.bobDelay,
+      })
+
+      if (i < n - 1) x += card.w + gap
+    })
+
+    cursor += rowH
+  }
+
+  return { slots, height: cursor + padBottom }
 }
 
 export default function DriftArena({ items, meta, latestLiferKey, onOpen }: DriftArenaProps) {
