@@ -5,10 +5,18 @@ import {
   MAX_ORIGINAL_BYTES,
   MAX_UPLOAD_MB,
   derivativeKeys,
+  fullVariantKey,
   processAndUploadDerivatives,
   readImageDimensions,
+  renderFullSizeJpeg,
 } from './images'
-import { deleteObjectsBestEffort, getOriginalObject, publicUrl } from './storage'
+import {
+  deleteObjectsBestEffort,
+  getOriginalObject,
+  privateObjectExists,
+  publicUrl,
+  putPrivateObject,
+} from './storage'
 import {
   isCategory,
   type CameraMetadata,
@@ -243,6 +251,18 @@ export async function createPhotoFromUpload(input: PhotoUploadInput): Promise<Ph
     throw new PhotoServiceError(500, 'Could not process this image. Please try again.')
   }
 
+  // 4b. Sanitized full-resolution variant for family downloads (private bucket).
+  // If this fails the photo still works; the family route regenerates it lazily.
+  let fullKey: string | null = null
+  try {
+    const fullJpeg = await renderFullSizeJpeg(original)
+    fullKey = fullVariantKey(photoId)
+    await putPrivateObject(fullKey, fullJpeg, 'image/jpeg')
+  } catch (error) {
+    console.error('Full-size variant generation failed:', error)
+    fullKey = null
+  }
+
   // 5. Save the record
   try {
     const inserted = await queryRows(
@@ -271,7 +291,10 @@ export async function createPhotoFromUpload(input: PhotoUploadInput): Promise<Ph
     return rowToPhoto(inserted[0])
   } catch (error) {
     console.error('Failed to save photo record:', error)
-    await deleteObjectsBestEffort([originalKey], derivativeKeys(processed.imageKey, processed.sizes))
+    await deleteObjectsBestEffort(
+      fullKey ? [originalKey, fullKey] : [originalKey],
+      derivativeKeys(processed.imageKey, processed.sizes)
+    )
     if (error instanceof PhotoServiceError) throw error
     throw new PhotoServiceError(500, 'Could not save the photo. Please try again.')
   }
@@ -335,8 +358,74 @@ export async function deletePhotoRecord(id: string): Promise<boolean> {
   if (!row) return false
 
   const sizes = parseSizes(row.sizes)
-  await deleteObjectsBestEffort([row.original_key], derivativeKeys(row.image_key, sizes))
+  await deleteObjectsBestEffort(
+    [row.original_key, fullVariantKey(row.id)],
+    derivativeKeys(row.image_key, sizes)
+  )
   return true
+}
+
+function slugify(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+export type FamilyDownloadFile = {
+  id: string
+  filename: string
+  fullKey: string
+}
+
+/**
+ * Prepare sanitized full-resolution files for the family page.
+ * Ensures the `full/<id>.jpg` variant exists (generating it from the original
+ * if necessary) and returns friendly, unique download filenames.
+ */
+export async function getFamilyDownloadFiles(ids: string[]): Promise<FamilyDownloadFile[]> {
+  const uniqueIds = [...new Set(ids.filter((id) => isUuid(id)))]
+  if (uniqueIds.length === 0) return []
+
+  const placeholders = uniqueIds.map((_, index) => `$${index + 1}::uuid`).join(', ')
+  const rows = await queryRows(
+    `SELECT ${SELECT_COLUMNS} FROM photos WHERE id IN (${placeholders})`,
+    uniqueIds
+  )
+  const byId = new Map(rows.map((row) => [row.id, row]))
+
+  const usedNames = new Set<string>()
+  const files: FamilyDownloadFile[] = []
+
+  for (const id of uniqueIds) {
+    const row = byId.get(id)
+    if (!row) continue
+
+    const fullKey = fullVariantKey(row.id)
+    try {
+      if (!(await privateObjectExists(fullKey))) {
+        const { body } = await getOriginalObject(row.original_key)
+        const jpeg = await renderFullSizeJpeg(body)
+        await putPrivateObject(fullKey, jpeg, 'image/jpeg')
+      }
+    } catch (error) {
+      console.error(`Could not prepare full-size variant for ${row.id}:`, error)
+      continue
+    }
+
+    const base = `${String(row.date_captured).slice(0, 10)}-${slugify(row.species) || 'photo'}`
+    let filename = `${base}.jpg`
+    let counter = 2
+    while (usedNames.has(filename.toLowerCase())) {
+      filename = `${base}-${counter++}.jpg`
+    }
+    usedNames.add(filename.toLowerCase())
+    files.push({ id: row.id, filename, fullKey })
+  }
+
+  return files
 }
 
 export type ExifRefreshResult = {

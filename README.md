@@ -57,6 +57,13 @@ The browser uploads the original directly to R2 with a presigned URL, then an AP
 
 Go to `/admin` and log in with `ADMIN_PASSWORD`. The session is kept in an httpOnly cookie.
 
+## Family sharing (`/family`)
+
+- `/family` is a separate, password-protected gallery (`FAMILY_PASSWORD`, 30-day httpOnly cookie) where family members can select photos and download **full-size** versions — a single photo downloads directly; multiple photos are bundled into a zip in the browser.
+- Downloads use a sanitized full-resolution JPEG (`full/<photoId>.jpg` in the private R2 bucket): original pixel dimensions, auto-oriented, EXIF/GPS and other metadata stripped. The raw camera originals are never exposed.
+- The variant is generated during upload; `npm run backfill:full` creates it for older photos, and `/api/family/download-urls` regenerates it lazily if missing. Clients receive short-lived presigned R2 URLs (10 min) after the family session is verified, so file bytes go straight from R2 to the browser (the private bucket's CORS allows `GET` from the site origin).
+- The page is `noindex`, uses a session cookie separate from the admin login, and its password is rate-limited like the admin login.
+
 Browser uploads send a `PUT` request straight to the private R2 bucket, so that bucket needs a CORS policy allowing `PUT` with the `Content-Type` header from your site origin (and `http://localhost:3000` for local development).
 
 ## Species / type autocomplete

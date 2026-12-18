@@ -1,6 +1,7 @@
 import {
   DeleteObjectsCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3'
@@ -70,6 +71,43 @@ export async function getOriginalObject(key: string): Promise<{ body: Buffer; co
   if (!result.Body) throw new Error('Empty object body')
   const bytes = await result.Body.transformToByteArray()
   return { body: Buffer.from(bytes), contentType: result.ContentType }
+}
+
+/** Store an object in the private bucket (originals, full-size variants). */
+export async function putPrivateObject(
+  key: string,
+  body: Buffer,
+  contentType: string
+): Promise<void> {
+  await getClient().send(
+    new PutObjectCommand({
+      Bucket: privateBucket(),
+      Key: key,
+      Body: body,
+      ContentType: contentType,
+    })
+  )
+}
+
+export async function privateObjectExists(key: string): Promise<boolean> {
+  try {
+    await getClient().send(new HeadObjectCommand({ Bucket: privateBucket(), Key: key }))
+    return true
+  } catch (error) {
+    const status = (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode
+    const name = (error as { name?: string }).name
+    if (status === 404 || name === 'NotFound' || name === 'NoSuchKey') return false
+    throw error
+  }
+}
+
+/** Short-lived presigned GET URL for a private object (family downloads). */
+export async function createPrivateDownloadUrl(
+  key: string,
+  expiresInSeconds = 600
+): Promise<string> {
+  const command = new GetObjectCommand({ Bucket: privateBucket(), Key: key })
+  return getSignedUrl(getClient(), command, { expiresIn: expiresInSeconds })
 }
 
 export async function putPublicObject(

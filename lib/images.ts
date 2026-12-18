@@ -44,6 +44,23 @@ export type ProcessedImage = {
   imageKey: string
 }
 
+/** Private-bucket key for the sanitized full-resolution download variant. */
+export function fullVariantKey(photoId: string): string {
+  return `full/${photoId}.jpg`
+}
+
+/**
+ * Sanitized full-resolution JPEG for family downloads: auto-oriented, EXIF/GPS
+ * and other metadata stripped, original pixel dimensions preserved.
+ */
+export async function renderFullSizeJpeg(buffer: Buffer): Promise<Buffer> {
+  return sharp(buffer, IMAGE_OPTIONS)
+    .rotate()
+    .flatten({ background: '#ffffff' })
+    .jpeg({ quality: 90 })
+    .toBuffer()
+}
+
 /** Public-bucket keys for every derivative of a photo. */
 export function derivativeKeys(imageKey: string, sizes: number[]): string[] {
   const keys: string[] = []
