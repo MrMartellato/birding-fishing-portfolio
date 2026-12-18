@@ -467,25 +467,20 @@ body {
 }
 
 .drift-arena[data-hovering='true'] .drift-card:not(.is-active) {
-  opacity: 0.36;
+  opacity: 0.34;
   filter: saturate(0.6) brightness(0.68);
   transform: rotate(var(--rot, 0deg)) scale(0.97);
 }
 
 .drift-card.is-active,
 .drift-card:focus-visible {
-  transform: translate3d(0, -8px, 0) rotate(0deg) scale(1.07);
-  border-color: rgb(var(--accent-rgb) / 0.6);
+  transform: translate3d(0, -10px, 0) rotate(0deg) scale(1.32);
+  border-color: rgb(var(--accent-rgb) / 0.62);
   box-shadow:
-    0 38px 80px -26px rgba(0, 0, 0, 0.9),
-    0 0 0 1px rgb(var(--accent-rgb) / 0.35),
-    0 0 70px -14px rgb(var(--accent-rgb) / 0.45);
+    0 46px 96px -24px rgba(0, 0, 0, 0.92),
+    0 0 0 1px rgb(var(--accent-rgb) / 0.38),
+    0 0 90px -12px rgb(var(--accent-rgb) / 0.5);
   outline: none;
-}
-
-.drift-card.is-active img,
-.drift-card:focus-visible img {
-  transform: scale(1.06);
 }
 
 .drift-card.is-active::after,

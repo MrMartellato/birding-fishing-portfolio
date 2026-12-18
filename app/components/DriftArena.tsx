@@ -43,10 +43,23 @@ function makeRng(seed: number) {
   }
 }
 
-// width / height ratios, mixed so neighbouring plates never look identical
-const ASPECTS = [0.8, 1.3, 0.76, 1, 1.25, 0.82]
-
 type Layout = { slots: Slot[]; height: number }
+
+type Draft = {
+  key: string
+  row: number
+  w: number
+  h: number
+  xBase: number
+  jitterX: number
+  rot: number
+  depth: number
+  bobDur: number
+  bobDelay: number
+}
+
+// Hover scale in globals.css (1.32) means a hovered card extends 0.66*w from its centre
+const HOVER_SPREAD = 0.66
 
 function computeLayout(items: GroupedPhoto[], width: number): Layout {
   if (width <= 0 || items.length === 0) return { slots: [], height: 0 }
@@ -54,9 +67,9 @@ function computeLayout(items: GroupedPhoto[], width: number): Layout {
   const compact = width < 640
   const maxCols = compact ? 2 : width < 900 ? 3 : 4
   const cols = Math.min(maxCols, Math.max(1, items.length))
-  const padX = compact ? 12 : 24
-  const padTop = compact ? 34 : 54
-  const padBottom = compact ? 38 : 60
+  const padX = compact ? 12 : 30
+  const padTop = compact ? 36 : 58
+  const padBottom = compact ? 40 : 64
 
   const cellW = (width - padX * 2) / cols
   const baseW =
@@ -64,12 +77,9 @@ function computeLayout(items: GroupedPhoto[], width: number): Layout {
       ? Math.min(width - padX * 2, compact ? 300 : 340)
       : Math.max(132, Math.min(268, cellW * (compact ? 0.8 : 0.76)))
 
-  // tallest possible plate is about baseW * 1.09 / 0.76
-  const rowH = baseW * 1.12 * 1.24 + (compact ? 36 : 68)
-
   const rows = Math.ceil(items.length / cols)
-  const height = padTop + rows * rowH + padBottom
-  const slots: Slot[] = []
+  const rowHeights = Array.from({ length: rows }, () => baseW * 0.92)
+  const drafts: Draft[] = []
 
   items.forEach((item, index) => {
     const rng = makeRng(hashString(item.key) ^ 0x9e3779b9)
@@ -78,35 +88,64 @@ function computeLayout(items: GroupedPhoto[], width: number): Layout {
     const remainingInRow = Math.min(cols, items.length - row * cols)
     const rowOffset = remainingInRow < cols ? ((cols - remainingInRow) * cellW) / 2 : 0
 
+    // Each card keeps its photo's natural aspect ratio — no cropping
+    const photo = item.latestPhoto
+    const aspect =
+      photo && photo.width > 0 && photo.height > 0 ? photo.width / photo.height : 0.8
+
     const featured = index === 0 && cols > 1 && items.length > 1
-    const aspect = featured ? 0.8 : ASPECTS[(index + (hashString(item.key) % ASPECTS.length)) % ASPECTS.length]
-    const scale = featured ? 1.08 : 0.95 + rng() * 0.11
+    let scale = featured ? 1.08 : 0.95 + rng() * 0.11
+    if (aspect > 2.1 || aspect < 0.6) scale = Math.min(scale, 1)
     const w = baseW * scale
     const h = w / aspect
 
-    const jitterX = (rng() - 0.5) * cellW * (compact ? 0.06 : 0.2)
-    const jitterY = (rng() - 0.5) * rowH * (compact ? 0.05 : 0.16)
+    rowHeights[row] = Math.max(rowHeights[row], h + (compact ? 46 : 82))
 
-    let x = padX + col * cellW + cellW / 2 + rowOffset + jitterX
-    let y = padTop + row * rowH + rowH / 2 + jitterY
-
-    // keep every plate fully inside the arena
-    const halfW = w / 2
-    const halfH = h / 2
-    x = Math.min(Math.max(x, halfW + 4), width - halfW - 4)
-    y = Math.min(Math.max(y, halfH + 8), height - halfH - 8)
-
-    slots.push({
+    drafts.push({
       key: item.key,
-      x,
-      y,
+      row,
       w,
       h,
+      xBase: padX + col * cellW + cellW / 2 + rowOffset,
+      jitterX: (rng() - 0.5) * cellW * (compact ? 0.05 : 0.18),
       rot: (rng() - 0.5) * (compact ? 4 : 7),
       depth: 0.45 + rng() * 0.85,
       bobDur: 6.5 + rng() * 5.5,
       bobDelay: -rng() * 8,
     })
+  })
+
+  const rowTops: number[] = []
+  let cursor = padTop
+  for (let row = 0; row < rows; row++) {
+    rowTops[row] = cursor
+    cursor += rowHeights[row]
+  }
+  const height = cursor + padBottom
+
+  const slots: Slot[] = drafts.map((draft) => {
+    const rng = makeRng(hashString(draft.key) ^ 0x51ed270b)
+    const jitterY = (rng() - 0.5) * rowHeights[draft.row] * (compact ? 0.05 : 0.1)
+
+    // Keep the card (including its 1.32x hover enlargement) inside the arena
+    const hoverHalfW = draft.w * HOVER_SPREAD
+    const hoverHalfH = Math.min(draft.h * HOVER_SPREAD, height / 2 - 4)
+    let x = draft.xBase + draft.jitterX
+    let y = rowTops[draft.row] + rowHeights[draft.row] / 2 + jitterY
+    x = Math.min(Math.max(x, hoverHalfW + 6), width - hoverHalfW - 6)
+    y = Math.min(Math.max(y, hoverHalfH + 6), height - hoverHalfH - 6)
+
+    return {
+      key: draft.key,
+      x,
+      y,
+      w: draft.w,
+      h: draft.h,
+      rot: draft.rot,
+      depth: draft.depth,
+      bobDur: draft.bobDur,
+      bobDelay: draft.bobDelay,
+    }
   })
 
   return { slots, height }
