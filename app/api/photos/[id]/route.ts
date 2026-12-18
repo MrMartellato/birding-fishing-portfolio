@@ -1,123 +1,92 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { verifyToken } from '@/lib/auth'
-import { deletePhoto, updatePhoto } from '@/lib/data'
+import { isAuthenticated } from '@/lib/auth'
+import {
+  PhotoServiceError,
+  deletePhotoRecord,
+  updatePhotoRecord,
+  isValidDateOnly,
+} from '@/lib/photos'
+import { isCategory } from '@/lib/types'
+
+export const dynamic = 'force-dynamic'
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    // Verify authentication
-    const authHeader = request.headers.get('authorization')
-    
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      )
+    if (!isAuthenticated(request)) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const token = authHeader.substring(7)
-    if (!verifyToken(token)) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      )
-    }
-
-    const { id } = params
-
+    const { id } = await params
     if (!id) {
-      return NextResponse.json(
-        { error: 'Photo ID is required' },
-        { status: 400 }
-      )
+      return NextResponse.json({ error: 'Photo ID is required' }, { status: 400 })
     }
 
-    const success = deletePhoto(id)
-
+    const success = await deletePhotoRecord(id)
     if (!success) {
-      return NextResponse.json(
-        { error: 'Photo not found' },
-        { status: 404 }
-      )
+      return NextResponse.json({ error: 'Photo not found' }, { status: 404 })
     }
 
     return NextResponse.json({ success: true })
   } catch (error) {
     console.error('Delete error:', error)
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    // Verify authentication
-    const authHeader = request.headers.get('authorization')
-    
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      )
+    if (!isAuthenticated(request)) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const token = authHeader.substring(7)
-    if (!verifyToken(token)) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      )
-    }
-
-    const { id } = params
-
+    const { id } = await params
     if (!id) {
-      return NextResponse.json(
-        { error: 'Photo ID is required' },
-        { status: 400 }
-      )
+      return NextResponse.json({ error: 'Photo ID is required' }, { status: 400 })
     }
 
-    const body = await request.json()
-    const { species, scientificName, dateCaptured, category } = body
+    const body = await request.json().catch(() => null)
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+    }
 
-    const updates: any = {}
-    if (species !== undefined) updates.species = species
-    if (scientificName !== undefined) updates.scientificName = scientificName
-    if (dateCaptured !== undefined) updates.dateCaptured = dateCaptured
+    const { species, scientificName, dateCaptured, category, location, airline } =
+      body as Record<string, unknown>
+
+    const updates: Parameters<typeof updatePhotoRecord>[1] = {}
+    if (species !== undefined) updates.species = String(species)
+    if (scientificName !== undefined) updates.scientificName = String(scientificName)
+    if (dateCaptured !== undefined) {
+      if (!isValidDateOnly(dateCaptured)) {
+        return NextResponse.json({ error: 'Invalid capture date' }, { status: 400 })
+      }
+      updates.dateCaptured = dateCaptured
+    }
+    if (location !== undefined) updates.location = String(location)
+    if (airline !== undefined) updates.airline = String(airline)
     if (category !== undefined) {
-      if (category !== 'birding' && category !== 'fishing' && category !== 'planespotting') {
-        return NextResponse.json(
-          { error: 'Invalid category' },
-          { status: 400 }
-        )
+      if (!isCategory(category)) {
+        return NextResponse.json({ error: 'Invalid category' }, { status: 400 })
       }
       updates.category = category
     }
 
-    const updatedPhoto = updatePhoto(id, updates)
-
+    const updatedPhoto = await updatePhotoRecord(id, updates)
     if (!updatedPhoto) {
-      return NextResponse.json(
-        { error: 'Photo not found' },
-        { status: 404 }
-      )
+      return NextResponse.json({ error: 'Photo not found' }, { status: 404 })
     }
 
     return NextResponse.json({ photo: updatedPhoto })
   } catch (error) {
+    if (error instanceof PhotoServiceError) {
+      return NextResponse.json({ error: error.message }, { status: error.status })
+    }
     console.error('Update error:', error)
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }
-

@@ -1,7 +1,11 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import type { Photo } from '@/lib/data'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { CATEGORY_META } from '@/lib/categories'
+import { formatLongDate, formatShortDate } from '@/lib/format'
+import type { Photo } from '@/lib/types'
+import { ArrowLeftIcon, ArrowRightIcon, CameraIcon, CloseIcon, MapPinIcon } from './icons'
+import PhotoImage from './PhotoImage'
 
 interface PhotoModalProps {
   photo: Photo | null
@@ -10,254 +14,325 @@ interface PhotoModalProps {
 }
 
 export default function PhotoModal({ photo, allPhotos = [], onClose }: PhotoModalProps) {
-  const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0)
-  
-  // Determine which photos to show
-  const photosToShow = allPhotos.length > 0 ? allPhotos : (photo ? [photo] : [])
+  // Which photo the visitor has paged to since opening this entry. The
+  // starting index is derived from the `photo` prop, so no effect is needed.
+  const [paged, setPaged] = useState<{ photoId: string; index: number } | null>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+
+  const photosToShow = allPhotos.length > 0 ? allPhotos : photo ? [photo] : []
+  const total = photosToShow.length
+
+  const startIndex =
+    photo && total > 0 ? Math.max(0, photosToShow.findIndex((p) => p.id === photo.id)) : 0
+  const currentPhotoIndex =
+    paged && photo && paged.photoId === photo.id && total > 0
+      ? paged.index % total
+      : startIndex
   const currentPhoto = photosToShow[currentPhotoIndex] || photo
-  
+
+  const goToIndex = (index: number) => {
+    if (!photo || total === 0) return
+    setPaged({ photoId: photo.id, index: ((index % total) + total) % total })
+  }
+
+  // Lock page scroll while open and move focus into the dialog
   useEffect(() => {
-    if (photo) {
-      document.body.style.overflow = 'hidden'
-      // Find the index of the current photo in allPhotos
-      if (allPhotos.length > 0) {
-        const index = allPhotos.findIndex(p => p.id === photo.id)
-        setCurrentPhotoIndex(index >= 0 ? index : 0)
-      } else {
-        setCurrentPhotoIndex(0)
-      }
-    } else {
-      document.body.style.overflow = 'unset'
-    }
-    
+    if (!photo) return
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const raf = requestAnimationFrame(() => closeRef.current?.focus())
     return () => {
-      document.body.style.overflow = 'unset'
+      cancelAnimationFrame(raf)
+      document.body.style.overflow = previousOverflow
     }
-  }, [photo, allPhotos])
+  }, [photo])
 
   useEffect(() => {
-    const handleEscape = (e: KeyboardEvent) => {
+    if (!photo) return
+    const photoId = photo.id
+    const baseIndex = startIndex
+    const count = total
+
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault()
         onClose()
+        return
+      }
+      if (count > 1) {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault()
+          const direction = e.key === 'ArrowLeft' ? -1 : 1
+          setPaged((prev) => {
+            const base = prev && prev.photoId === photoId ? prev.index : baseIndex
+            return { photoId, index: (base + direction + count) % count }
+          })
+        }
+      }
+      if (e.key === 'Tab') {
+        const panel = panelRef.current
+        if (!panel) return
+        const focusables = Array.from(
+          panel.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+          )
+        )
+        if (focusables.length === 0) return
+        const first = focusables[0]
+        const last = focusables[focusables.length - 1]
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault()
+          last.focus()
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault()
+          first.focus()
+        }
       }
     }
-    
-    const handleArrowKeys = (e: KeyboardEvent) => {
-      if (photosToShow.length <= 1) return
-      
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault()
-        setCurrentPhotoIndex((prev) => (prev > 0 ? prev - 1 : photosToShow.length - 1))
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault()
-        setCurrentPhotoIndex((prev) => (prev < photosToShow.length - 1 ? prev + 1 : 0))
-      }
-    }
-    
-    if (photo) {
-      window.addEventListener('keydown', handleEscape)
-      window.addEventListener('keydown', handleArrowKeys)
-      return () => {
-        window.removeEventListener('keydown', handleEscape)
-        window.removeEventListener('keydown', handleArrowKeys)
-      }
-    }
-  }, [photo, onClose, photosToShow.length])
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [photo, onClose, total, startIndex])
 
   if (!photo || !currentPhoto) return null
-  
-  const hasMultiplePhotos = photosToShow.length > 1
+
+  const meta = CATEGORY_META[currentPhoto.category]
+  const hasMultiple = total > 1
+  const camera = currentPhoto.camera || {}
+  const cameraEntries = Object.entries(camera).filter(([, value]) => value !== undefined && value !== '')
+  const hasCamera = cameraEntries.length > 0
+
+  const sortedDates = photosToShow.map((p) => p.dateCaptured.slice(0, 10)).sort()
+  const firstDate = sortedDates[0] || currentPhoto.dateCaptured
+  const latestDate = sortedDates[sortedDates.length - 1] || currentPhoto.dateCaptured
+
+  const step = (direction: number) => {
+    goToIndex(currentPhotoIndex + direction)
+  }
+
+  const themeStyle = {
+    ['--accent' as string]: meta.accent,
+    ['--accent-2' as string]: meta.accent2,
+    ['--accent-rgb' as string]: meta.accentRgb,
+  } as CSSProperties
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm"
+      className="animate-fade-in fixed inset-0 z-[70] flex items-center justify-center bg-[#04060d]/85 p-3 backdrop-blur-xl sm:p-5"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${currentPhoto.species} — photo details`}
+      style={themeStyle}
       onClick={onClose}
     >
       <div
-        className="relative max-w-7xl max-h-[90vh] w-full mx-4 flex flex-col lg:flex-row bg-dark-card border border-pastel-purple/30 rounded-lg overflow-hidden"
+        ref={panelRef}
+        className="animate-modal-in relative flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-[26px] border border-white/10 bg-[#0a0d1b]/95 shadow-[0_50px_120px_-30px_rgba(0,0,0,0.95)] md:grid md:max-h-[90vh] md:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_390px]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Close button */}
         <button
+          ref={closeRef}
+          type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 z-10 w-10 h-10 flex items-center justify-center bg-dark-surface/90 hover:bg-dark-surface border border-pastel-purple/30 rounded-full text-pastel-blue hover:text-pastel-purple transition-colors"
           aria-label="Close"
+          className="absolute right-4 top-4 z-30 flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/50 text-white/80 backdrop-blur-md transition-colors hover:border-white/35 hover:bg-black/70 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]"
         >
-          <svg
-            className="w-6 h-6"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M6 18L18 6M6 6l12 12"
-            />
-          </svg>
+          <CloseIcon className="h-5 w-5" />
         </button>
 
-        {/* Image */}
-        <div className="flex-1 flex items-center justify-center p-4 bg-dark-surface/50 relative">
-          {hasMultiplePhotos && (
+        {/* Image stage */}
+        <div className="relative flex min-h-0 shrink-0 items-center justify-center overflow-hidden bg-[#05070f] p-4 sm:p-8 md:min-h-[540px]">
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(80% 70% at 50% 45%, rgb(var(--accent-rgb) / 0.16), transparent 70%)',
+            }}
+          />
+          <div className="grain pointer-events-none absolute inset-0" />
+
+          <div className="relative z-10 flex max-h-[44vh] w-full items-center justify-center md:max-h-[78vh]">
+            <PhotoImage
+              key={currentPhoto.id}
+              photo={currentPhoto}
+              alt={`${currentPhoto.species}${hasMultiple ? ` — photo ${currentPhotoIndex + 1} of ${total}` : ''}`}
+              sizes="(min-width: 768px) 60vw, 92vw"
+              loading="eager"
+              className="animate-plate-in max-h-[42vh] max-w-full rounded-xl border border-white/10 object-contain shadow-[0_30px_70px_-20px_rgba(0,0,0,0.9)] md:max-h-[76vh]"
+            />
+          </div>
+
+          {hasMultiple && (
             <>
-              {/* Previous button */}
               <button
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setCurrentPhotoIndex((prev) => (prev > 0 ? prev - 1 : photosToShow.length - 1))
-                }}
-                className="absolute left-4 top-1/2 -translate-y-1/2 z-10 w-12 h-12 flex items-center justify-center bg-dark-surface/90 hover:bg-dark-surface border border-pastel-purple/30 rounded-full text-pastel-blue hover:text-pastel-purple transition-colors"
+                type="button"
+                onClick={() => step(-1)}
                 aria-label="Previous photo"
+                className="absolute left-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/50 text-white/85 backdrop-blur-md transition-all hover:scale-105 hover:border-white/35 hover:bg-black/70 sm:left-5 sm:h-12 sm:w-12"
               >
-                <svg
-                  className="w-6 h-6"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M15 19l-7-7 7-7"
-                  />
-                </svg>
+                <ArrowLeftIcon className="h-5 w-5" />
               </button>
-              
-              {/* Next button */}
               <button
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setCurrentPhotoIndex((prev) => (prev < photosToShow.length - 1 ? prev + 1 : 0))
-                }}
-                className="absolute right-4 top-1/2 -translate-y-1/2 z-10 w-12 h-12 flex items-center justify-center bg-dark-surface/90 hover:bg-dark-surface border border-pastel-purple/30 rounded-full text-pastel-blue hover:text-pastel-purple transition-colors"
+                type="button"
+                onClick={() => step(1)}
                 aria-label="Next photo"
+                className="absolute right-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/50 text-white/85 backdrop-blur-md transition-all hover:scale-105 hover:border-white/35 hover:bg-black/70 sm:right-5 sm:h-12 sm:w-12"
               >
-                <svg
-                  className="w-6 h-6"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M9 5l7 7-7 7"
-                  />
-                </svg>
+                <ArrowRightIcon className="h-5 w-5" />
               </button>
-              
-              {/* Photo counter */}
-              <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-dark-surface/90 backdrop-blur-sm px-3 py-1 rounded-lg border border-pastel-purple/30">
-                <span className="text-sm text-pastel-blue font-semibold">
-                  {currentPhotoIndex + 1} / {photosToShow.length}
-                </span>
+              <div className="absolute left-4 top-4 z-20 rounded-full border border-white/15 bg-black/50 px-3 py-1.5 font-mono text-[10px] tracking-[0.2em] text-white/80 backdrop-blur-md sm:left-5 sm:top-5">
+                {String(currentPhotoIndex + 1).padStart(2, '0')} / {String(total).padStart(2, '0')}
               </div>
             </>
           )}
-          
-          <img
-            src={`/uploads/${currentPhoto.filename}`}
-            alt={currentPhoto.species}
-            className="max-w-full max-h-[85vh] object-contain rounded-lg"
-          />
         </div>
 
-        {/* Metadata sidebar */}
-        <div className="w-full lg:w-80 p-6 overflow-y-auto bg-dark-card border-t lg:border-t-0 lg:border-l border-pastel-purple/20 flex items-center">
-          <div className="space-y-6 w-full">
-            {/* Species info */}
-            <div>
-              <h2 className="text-2xl font-bold text-pastel-blue mb-1">
-                {currentPhoto.species}
-              </h2>
-              <p className="text-pastel-purple italic">
-                {currentPhoto.scientificName}
-              </p>
-              {currentPhoto.category === 'planespotting' && (
-                <p className="text-xs text-pastel-blue/70 mt-1">
-                  Type: {currentPhoto.species} | Registration: {currentPhoto.scientificName}
-                </p>
-              )}
-              {hasMultiplePhotos && (
-                <p className="text-xs text-pastel-blue/70 mt-1">
-                  {photosToShow.length} photos available
-                </p>
-              )}
-            </div>
+        {/* Photo details */}
+        <aside className="flex min-h-0 flex-col overflow-y-auto border-t border-white/10 bg-[#0a0d1b] p-5 sm:p-7 md:border-l md:border-t-0">
+          <p className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.24em] text-[color:var(--accent)]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[color:var(--accent)] shadow-[0_0_10px_var(--accent)]" />
+            {meta.label}
+          </p>
 
-            {/* Date */}
-            <div>
-              <h3 className="text-sm font-semibold text-pastel-blue/70 uppercase tracking-wide mb-2">
-                Date Captured
-              </h3>
-              <p className="text-pastel-blue">
-                {(() => {
-                  const date = currentPhoto.dateCaptured.split('-')
-                  return new Date(parseInt(date[0]), parseInt(date[1]) - 1, parseInt(date[2])).toLocaleDateString('en-US', {
-                    year: 'numeric',
-                    month: 'long',
-                    day: 'numeric',
-                  })
-                })()}
-              </p>
-            </div>
-
-            {/* Camera metadata */}
-            {currentPhoto.camera && Object.keys(currentPhoto.camera).length > 0 && (
-              <div>
-                <h3 className="text-sm font-semibold text-pastel-blue/70 uppercase tracking-wide mb-3">
-                  Camera Settings
-                </h3>
-                <div className="space-y-2">
-                  {currentPhoto.camera.make && currentPhoto.camera.model && (
-                    <div>
-                      <span className="text-pastel-purple/70 text-sm">Camera:</span>
-                      <p className="text-pastel-blue">
-                        {currentPhoto.camera.make} {currentPhoto.camera.model}
-                      </p>
-                    </div>
-                  )}
-                  {currentPhoto.camera.lens && (
-                    <div>
-                      <span className="text-pastel-purple/70 text-sm">Lens:</span>
-                      <p className="text-pastel-blue">{currentPhoto.camera.lens}</p>
-                    </div>
-                  )}
-                  {currentPhoto.camera.focalLength && (
-                    <div>
-                      <span className="text-pastel-purple/70 text-sm">Focal Length:</span>
-                      <p className="text-pastel-blue">{currentPhoto.camera.focalLength}</p>
-                    </div>
-                  )}
-                  {currentPhoto.camera.aperture && (
-                    <div>
-                      <span className="text-pastel-purple/70 text-sm">Aperture:</span>
-                      <p className="text-pastel-blue">{currentPhoto.camera.aperture}</p>
-                    </div>
-                  )}
-                  {currentPhoto.camera.shutterSpeed && (
-                    <div>
-                      <span className="text-pastel-purple/70 text-sm">Shutter Speed:</span>
-                      <p className="text-pastel-blue">{currentPhoto.camera.shutterSpeed}</p>
-                    </div>
-                  )}
-                  {currentPhoto.camera.iso && (
-                    <div>
-                      <span className="text-pastel-purple/70 text-sm">ISO:</span>
-                      <p className="text-pastel-blue">{currentPhoto.camera.iso}</p>
-                    </div>
-                  )}
-                </div>
+          <h2 className="mt-3 pr-12 font-display text-3xl leading-[1.05] tracking-[-0.01em] text-cream sm:text-4xl">
+            {currentPhoto.species}
+          </h2>
+          <div className={meta.identifierItalic ? 'mt-2' : 'mt-3'}>
+            {meta.identifierItalic ? (
+              <p className="font-display text-base italic text-white/55">{currentPhoto.scientificName}</p>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <p className="inline-flex w-fit items-center rounded-lg border border-[rgb(var(--accent-rgb)/0.35)] bg-[rgb(var(--accent-rgb)/0.1)] px-2.5 py-1 font-mono text-sm tracking-[0.18em] text-[color:var(--accent)]">
+                  {currentPhoto.scientificName}
+                </p>
+                {currentPhoto.airline && (
+                  <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-white/65">
+                    {currentPhoto.airline}
+                  </p>
+                )}
               </div>
             )}
+            {meta.identifierItalic && currentPhoto.airline && (
+              <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.16em] text-white/65">
+                {currentPhoto.airline}
+              </p>
+            )}
           </div>
-        </div>
+
+          {currentPhoto.location && (
+            <p className="mt-3 flex items-center gap-2 text-sm text-white/60">
+              <MapPinIcon className="h-4 w-4 shrink-0 text-[color:var(--accent)]" />
+              <span>{currentPhoto.location}</span>
+            </p>
+          )}
+
+          {/* Key dates */}
+          <dl className="mt-6 grid grid-cols-3 gap-3 rounded-2xl border border-white/10 bg-white/[0.025] p-4">
+            <div>
+              <dt className="font-mono text-[9px] uppercase tracking-[0.18em] text-white/35">First seen</dt>
+              <dd className="mt-1.5 text-sm leading-snug text-cream/90">{formatShortDate(firstDate)}</dd>
+            </div>
+            <div>
+              <dt className="font-mono text-[9px] uppercase tracking-[0.18em] text-white/35">Latest</dt>
+              <dd className="mt-1.5 text-sm leading-snug text-cream/90">{formatShortDate(latestDate)}</dd>
+            </div>
+            <div>
+              <dt className="font-mono text-[9px] uppercase tracking-[0.18em] text-white/35">Photos</dt>
+              <dd className="mt-1.5 font-display text-xl leading-none text-cream/90">{total}</dd>
+            </div>
+          </dl>
+
+          <p className="mt-4 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
+            <span>Taken</span>
+            <span className="text-white/70">{formatLongDate(currentPhoto.dateCaptured)}</span>
+          </p>
+
+          {/* Frames of this species */}
+          {hasMultiple && (
+            <div className="mt-7">
+              <p className="font-mono text-[9px] uppercase tracking-[0.22em] text-white/35">More photos</p>
+              <div className="no-scrollbar mt-3 flex gap-2.5 overflow-x-auto pb-1">
+                {photosToShow.map((p, index) => {
+                  const active = index === currentPhotoIndex
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => goToIndex(index)}
+                      aria-label={`View photo ${index + 1} of ${total}`}
+                      aria-current={active}
+                      className={`relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border transition-all duration-300 ${
+                        active
+                          ? 'scale-105 border-[rgb(var(--accent-rgb)/0.8)] opacity-100 shadow-[0_0_0_3px_rgb(var(--accent-rgb)/0.18)]'
+                          : 'border-white/10 opacity-55 hover:opacity-90'
+                      }`}
+                    >
+                      <PhotoImage
+                        photo={p}
+                        alt=""
+                        sizes="64px"
+                        className="h-full w-full object-cover"
+                      />
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* EXIF */}
+          {hasCamera && (
+            <div className="mt-7">
+              <p className="flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.22em] text-white/35">
+                <CameraIcon className="h-3.5 w-3.5" />
+                Camera
+              </p>
+              <div className="mt-3 space-y-4">
+                <div className="space-y-1.5">
+                  {camera.make && camera.model && (
+                    <p className="text-sm text-cream/90">
+                      {camera.make} {camera.model}
+                    </p>
+                  )}
+                  {!camera.make && camera.model && <p className="text-sm text-cream/90">{camera.model}</p>}
+                  {camera.lens && <p className="text-sm text-white/55">{camera.lens}</p>}
+                </div>
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-white/[0.07] pt-4">
+                  {camera.focalLength && (
+                    <div>
+                      <dt className="font-mono text-[9px] uppercase tracking-[0.18em] text-white/35">Focal length</dt>
+                      <dd className="mt-1 font-mono text-sm text-cream/90">{camera.focalLength}</dd>
+                    </div>
+                  )}
+                  {camera.aperture && (
+                    <div>
+                      <dt className="font-mono text-[9px] uppercase tracking-[0.18em] text-white/35">Aperture</dt>
+                      <dd className="mt-1 font-mono text-sm text-cream/90">{camera.aperture}</dd>
+                    </div>
+                  )}
+                  {camera.shutterSpeed && (
+                    <div>
+                      <dt className="font-mono text-[9px] uppercase tracking-[0.18em] text-white/35">Shutter</dt>
+                      <dd className="mt-1 font-mono text-sm text-cream/90">{camera.shutterSpeed}</dd>
+                    </div>
+                  )}
+                  {camera.iso !== undefined && (
+                    <div>
+                      <dt className="font-mono text-[9px] uppercase tracking-[0.18em] text-white/35">ISO</dt>
+                      <dd className="mt-1 font-mono text-sm text-cream/90">{camera.iso}</dd>
+                    </div>
+                  )}
+                </dl>
+              </div>
+            </div>
+          )}
+
+          <p className="mt-auto pt-7 font-mono text-[9px] uppercase tracking-[0.18em] text-white/25">
+            {hasMultiple ? '← → browse photos · Esc to close' : 'Esc to close'}
+          </p>
+        </aside>
       </div>
     </div>
   )
 }
-

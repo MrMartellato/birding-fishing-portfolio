@@ -3,24 +3,594 @@
 @tailwind utilities;
 
 :root {
-  --foreground-rgb: 245, 245, 250;
-  --background-start-rgb: 15, 15, 30;
-  --background-end-rgb: 26, 26, 46;
+  --ink: #070912;
+  --cream: #f5efe4;
+  --accent: #f6b45f;
+  --accent-2: #f07a6a;
+  --accent-rgb: 246 180 95;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--ink);
 }
 
 body {
-  color: rgb(var(--foreground-rgb));
-  background: linear-gradient(
-      to bottom,
-      rgb(var(--background-start-rgb)),
-      rgb(var(--background-end-rgb))
-    );
+  color: var(--cream);
+  background-color: var(--ink);
   min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+}
+
+::selection {
+  background: rgb(var(--accent-rgb) / 0.35);
+  color: #fff;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
 }
 
 @layer utilities {
   .text-balance {
     text-wrap: balance;
   }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .glass {
+    background: rgba(11, 14, 28, 0.55);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
 }
 
+/* ------------------------------------------------------------------ */
+/*  Film grain                                                         */
+/* ------------------------------------------------------------------ */
+
+.grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+  opacity: 0.07;
+  mix-blend-mode: overlay;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Ambient backdrop (category atmospheres)                            */
+/* ------------------------------------------------------------------ */
+
+.ambient {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ambient-in {
+  position: absolute;
+  inset: 0;
+  animation: ambientIn 1.2s ease both;
+}
+
+@keyframes ambientIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.ambient-glow {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+  opacity: 0.55;
+}
+
+.ambient-spotlight {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    620px circle at calc(50% + var(--mx, 0) * 32%) calc(42% + var(--my, 0) * 26%),
+    rgb(var(--accent-rgb) / 0.1),
+    transparent 62%
+  );
+  transition: opacity 0.6s ease;
+}
+
+.cloud {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(70px);
+  background: radial-gradient(closest-side, rgb(var(--accent-rgb) / 0.26), transparent 72%);
+  animation: cloudDrift var(--dur, 70s) ease-in-out var(--delay, 0s) infinite alternate;
+  will-change: transform;
+}
+
+@keyframes cloudDrift {
+  0% {
+    transform: translate3d(-5%, 0, 0) scale(0.96);
+  }
+  100% {
+    transform: translate3d(7%, 3%, 0) scale(1.06);
+  }
+}
+
+.mote {
+  position: absolute;
+  border-radius: 999px;
+  background: rgb(var(--accent-rgb) / 0.85);
+  box-shadow: 0 0 12px rgb(var(--accent-rgb) / 0.8);
+  animation: rise var(--dur, 18s) linear var(--delay, 0s) infinite;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+@keyframes rise {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.6);
+    opacity: 0;
+  }
+  12% {
+    opacity: var(--peak, 0.45);
+  }
+  85% {
+    opacity: var(--peak, 0.45);
+  }
+  100% {
+    transform: translate3d(var(--sway, 30px), calc(var(--rise, 640px) * -1), 0) scale(1.05);
+    opacity: 0;
+  }
+}
+
+.ray {
+  position: absolute;
+  top: -25%;
+  height: 150%;
+  width: 90px;
+  transform-origin: top center;
+  background: linear-gradient(to bottom, rgb(var(--accent-rgb) / 0.18), transparent 72%);
+  filter: blur(12px);
+  animation: raySway var(--dur, 14s) ease-in-out var(--delay, 0s) infinite alternate;
+  will-change: transform, opacity;
+}
+
+@keyframes raySway {
+  0% {
+    transform: rotate(var(--rot, 18deg)) translateX(-18px);
+    opacity: 0.4;
+  }
+  100% {
+    transform: rotate(calc(var(--rot, 18deg) + 4deg)) translateX(18px);
+    opacity: 0.85;
+  }
+}
+
+.bubble {
+  position: absolute;
+  bottom: -30px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--accent-rgb) / 0.45);
+  background: radial-gradient(circle at 32% 30%, rgb(255 255 255 / 0.4), rgb(var(--accent-rgb) / 0.08) 55%, transparent 70%);
+  animation: bubbleUp var(--dur, 16s) linear var(--delay, 0s) infinite;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+@keyframes bubbleUp {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.7);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.75;
+  }
+  50% {
+    transform: translate3d(var(--sway, 24px), -55vh, 0) scale(1);
+  }
+  90% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: translate3d(calc(var(--sway, 24px) * -0.6), -115vh, 0) scale(1.1);
+    opacity: 0;
+  }
+}
+
+.radar {
+  position: absolute;
+  border-radius: 50%;
+  background: repeating-radial-gradient(
+    circle,
+    transparent 0 86px,
+    rgb(var(--accent-rgb) / 0.13) 86px 87px
+  );
+  border: 1px solid rgb(var(--accent-rgb) / 0.16);
+  overflow: hidden;
+}
+
+.radar-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, rgb(var(--accent-rgb) / 0.4), transparent 26%);
+  -webkit-mask-image: radial-gradient(circle, transparent 6%, black 7%);
+  mask-image: radial-gradient(circle, transparent 6%, black 7%);
+  animation: spin 11s linear infinite;
+  will-change: transform;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ping {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid rgb(var(--accent-rgb) / 0.55);
+  animation: pingRing 6s cubic-bezier(0.2, 0.6, 0.3, 1) var(--delay, 0s) infinite;
+  opacity: 0;
+}
+
+@keyframes pingRing {
+  0% {
+    transform: scale(0.12);
+    opacity: 0.85;
+  }
+  70% {
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+.star {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: #fff;
+  animation: twinkle var(--dur, 4s) ease-in-out var(--delay, 0s) infinite;
+}
+
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0.12;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.flock {
+  position: absolute;
+  left: 0;
+  animation: flockDrift var(--dur, 70s) linear var(--delay, -12s) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes flockDrift {
+  0% {
+    transform: translate3d(-14vw, 0, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.55;
+  }
+  85% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(114vw, -46px, 0);
+    opacity: 0;
+  }
+}
+
+.contrail {
+  position: absolute;
+  height: 1px;
+  width: 42vw;
+  background: linear-gradient(to left, rgb(var(--accent-rgb) / 0.75), rgb(var(--accent-rgb) / 0.25) 45%, transparent);
+  animation: streak var(--dur, 20s) linear var(--delay, 0s) infinite;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.contrail::after {
+  content: '';
+  position: absolute;
+  right: -3px;
+  top: -2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 10px 2px rgb(var(--accent-rgb) / 0.9);
+}
+
+@keyframes streak {
+  0% {
+    transform: translate3d(115vw, 0, 0) rotate(-13deg);
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.85;
+  }
+  65% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: translate3d(-45vw, 0, 0) rotate(-13deg);
+    opacity: 0;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  The drift — floating photo plates                                  */
+/* ------------------------------------------------------------------ */
+
+.drift-arena {
+  position: relative;
+  width: 100%;
+}
+
+.drift-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transition:
+    transform 0.9s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.7s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.7s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.45s ease;
+  will-change: transform;
+}
+
+.drift-float {
+  width: 100%;
+  height: 100%;
+  transform: translate3d(
+    calc(var(--mx, 0) * var(--depth, 1) * 15px),
+    calc(var(--my, 0) * var(--depth, 1) * 10px),
+    0
+  );
+  transition: transform 0.55s ease-out;
+}
+
+.drift-bob {
+  width: 100%;
+  height: 100%;
+  animation: driftBob var(--bob-dur, 8s) ease-in-out var(--bob-delay, 0s) infinite alternate;
+  will-change: transform;
+}
+
+@keyframes driftBob {
+  0% {
+    transform: translate3d(0, -7px, 0) rotate(-1deg);
+  }
+  100% {
+    transform: translate3d(0, 7px, 0) rotate(1deg);
+  }
+}
+
+.drift-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  text-align: left;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #0d1120;
+  overflow: hidden;
+  cursor: pointer;
+  transform: rotate(var(--rot, 0deg));
+  box-shadow:
+    0 24px 50px -24px rgba(0, 0, 0, 0.85),
+    0 6px 16px -8px rgba(0, 0, 0, 0.6);
+  transition:
+    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.4s ease,
+    filter 0.4s ease,
+    box-shadow 0.5s ease,
+    border-color 0.4s ease;
+  animation: cardEnter 0.85s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--enter-delay, 0) * 1ms);
+  will-change: transform;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@keyframes cardEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 30px, 0) rotate(var(--rot, 0deg)) scale(0.9);
+    filter: blur(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(var(--rot, 0deg)) scale(1);
+    filter: blur(0);
+  }
+}
+
+.drift-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  -webkit-user-drag: none;
+  transition: transform 1s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.drift-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(to top, rgba(5, 7, 14, 0.92) 0%, rgba(5, 7, 14, 0.5) 42%, rgba(5, 7, 14, 0.05) 70%, rgba(5, 7, 14, 0.12) 100%);
+  opacity: 0;
+  transition: opacity 0.45s ease;
+  pointer-events: none;
+}
+
+.drift-caption {
+  opacity: 0;
+  transform: translateY(12px);
+  transition:
+    opacity 0.45s ease,
+    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.drift-arena[data-hovering='true'] .drift-card:not(.is-active) {
+  opacity: 0.36;
+  filter: saturate(0.6) brightness(0.68);
+  transform: rotate(var(--rot, 0deg)) scale(0.97);
+}
+
+.drift-card.is-active,
+.drift-card:focus-visible {
+  transform: translate3d(0, -8px, 0) rotate(0deg) scale(1.07);
+  border-color: rgb(var(--accent-rgb) / 0.6);
+  box-shadow:
+    0 38px 80px -26px rgba(0, 0, 0, 0.9),
+    0 0 0 1px rgb(var(--accent-rgb) / 0.35),
+    0 0 70px -14px rgb(var(--accent-rgb) / 0.45);
+  outline: none;
+}
+
+.drift-card.is-active img,
+.drift-card:focus-visible img {
+  transform: scale(1.06);
+}
+
+.drift-card.is-active::after,
+.drift-card:focus-visible::after {
+  opacity: 1;
+}
+
+.drift-card.is-active .drift-caption,
+.drift-card:focus-visible .drift-caption {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Touch devices have no hover — always show the plate labels. */
+@media (hover: none) {
+  .drift-caption {
+    opacity: 1;
+    transform: none;
+  }
+  .drift-card::after {
+    opacity: 1;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Specimen viewer (modal)                                            */
+/* ------------------------------------------------------------------ */
+
+.animate-fade-in {
+  animation: fadeIn 0.35s ease both;
+}
+
+.animate-modal-in {
+  animation: modalIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-plate-in {
+  animation: plateIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: translateY(22px) scale(0.955);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+
+@keyframes plateIn {
+  from {
+    opacity: 0;
+    transform: scale(0.965) translateY(10px);
+    filter: blur(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Reduced motion                                                     */
+/* ------------------------------------------------------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .drift-bob,
+  .mote,
+  .cloud,
+  .ray,
+  .bubble,
+  .ping,
+  .radar-sweep,
+  .star,
+  .flock,
+  .contrail,
+  .drift-card,
+  .ambient-in,
+  .animate-fade-in,
+  .animate-modal-in,
+  .animate-plate-in {
+    animation: none !important;
+  }
+  .drift-slot,
+  .drift-float,
+  .drift-card,
+  .drift-card img,
+  .drift-caption {
+    transition-duration: 0.01ms !important;
+  }
+}

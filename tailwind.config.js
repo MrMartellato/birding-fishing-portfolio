@@ -7,7 +7,19 @@ module.exports = {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['var(--font-sans)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        display: ['var(--font-display)', 'Georgia', 'Cambria', 'serif'],
+        mono: ['var(--font-mono)', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+      },
       colors: {
+        ink: {
+          950: '#070912',
+          900: '#0b0e1c',
+          800: '#111528',
+          700: '#1a2038',
+        },
+        cream: '#f5efe4',
         primary: {
           50: '#f3e8ff',
           100: '#e9d5ff',
@@ -38,4 +50,3 @@ module.exports = {
   },
   plugins: [],
 }
-

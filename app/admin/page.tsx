@@ -1,38 +1,34 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { useState, useEffect, useCallback } from 'react'
+import Link from 'next/link'
 import PhotoModal from '@/app/components/PhotoModal'
-import type { Photo, GroupedPhoto } from '@/lib/data'
+import PhotoImage from '@/app/components/PhotoImage'
+import type { Photo } from '@/lib/types'
 
 export default function AdminPage() {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
+  const [checkingAuth, setCheckingAuth] = useState(true)
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const router = useRouter()
 
   useEffect(() => {
-    checkAuth()
-  }, [])
-
-  const checkAuth = async () => {
-    const token = localStorage.getItem('adminToken')
-    if (token) {
-      try {
-        const response = await fetch('/api/auth/verify', {
-          headers: { Authorization: `Bearer ${token}` },
-        })
-        if (response.ok) {
-          setIsAuthenticated(true)
-        } else {
-          localStorage.removeItem('adminToken')
-        }
-      } catch (error) {
-        localStorage.removeItem('adminToken')
-      }
+    let cancelled = false
+    fetch('/api/auth/verify', { cache: 'no-store' })
+      .then((response) => {
+        if (!cancelled) setIsAuthenticated(response.ok)
+      })
+      .catch(() => {
+        if (!cancelled) setIsAuthenticated(false)
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingAuth(false)
+      })
+    return () => {
+      cancelled = true
     }
-  }
+  }, [])
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -46,19 +42,36 @@ export default function AdminPage() {
         body: JSON.stringify({ password }),
       })
 
-      const data = await response.json()
+      const data = await response.json().catch(() => ({}))
 
       if (response.ok) {
-        localStorage.setItem('adminToken', data.token)
+        setPassword('')
         setIsAuthenticated(true)
       } else {
         setError(data.error || 'Invalid password')
       }
-    } catch (error) {
+    } catch {
       setError('An error occurred. Please try again.')
     } finally {
       setLoading(false)
     }
+  }
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' })
+    } catch {
+      // ignore network errors on logout
+    }
+    setIsAuthenticated(false)
+  }
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-dark-bg via-dark-surface to-dark-card flex items-center justify-center">
+        <p className="text-pastel-blue">Checking session...</p>
+      </div>
+    )
   }
 
   if (!isAuthenticated) {
@@ -96,16 +109,24 @@ export default function AdminPage() {
             </button>
           </form>
           <div className="mt-4 text-center">
-            <a href="/" className="text-sm text-pastel-blue hover:text-pastel-purple transition-colors">
+            <Link href="/" className="text-sm text-pastel-blue hover:text-pastel-purple transition-colors">
               ← Back to Portfolio
-            </a>
+            </Link>
           </div>
         </div>
       </div>
     )
   }
 
-  return <AdminDashboard />
+  return <AdminDashboard onLogout={handleLogout} />
+}
+
+type EditUpdates = {
+  species: string
+  scientificName: string
+  dateCaptured: string
+  location: string
+  airline?: string
 }
 
 function EditModal({ 
@@ -115,17 +136,25 @@ function EditModal({
 }: { 
   photo: Photo
   onClose: () => void
-  onSave: (updates: { species: string; scientificName: string; dateCaptured: string }) => void
+  onSave: (updates: EditUpdates) => void
 }) {
   const [formData, setFormData] = useState({
     species: photo.species,
     scientificName: photo.scientificName,
     dateCaptured: photo.dateCaptured,
+    location: photo.location || '',
+    airline: photo.airline || '',
   })
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    onSave(formData)
+    onSave({
+      species: formData.species,
+      scientificName: formData.scientificName,
+      dateCaptured: formData.dateCaptured,
+      location: formData.location,
+      ...(photo.category === 'planespotting' ? { airline: formData.airline } : {}),
+    })
   }
 
   useEffect(() => {
@@ -188,6 +217,22 @@ function EditModal({
             />
           </div>
 
+          {photo.category === 'planespotting' && (
+            <div>
+              <label htmlFor="edit-airline" className="block text-sm font-medium text-pastel-blue mb-2">
+                Airline
+              </label>
+              <input
+                type="text"
+                id="edit-airline"
+                value={formData.airline}
+                onChange={(e) => setFormData({ ...formData, airline: e.target.value })}
+                placeholder="e.g., Air Canada"
+                className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue placeholder-pastel-blue/50 focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple transition-colors"
+              />
+            </div>
+          )}
+
           <div>
             <label htmlFor="edit-date" className="block text-sm font-medium text-pastel-blue mb-2">
               Date Captured
@@ -199,6 +244,20 @@ function EditModal({
               onChange={(e) => setFormData({ ...formData, dateCaptured: e.target.value })}
               className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple transition-colors"
               required
+            />
+          </div>
+
+          <div>
+            <label htmlFor="edit-location" className="block text-sm font-medium text-pastel-blue mb-2">
+              Location <span className="text-pastel-blue/50 font-normal">(general)</span>
+            </label>
+            <input
+              type="text"
+              id="edit-location"
+              value={formData.location}
+              onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+              placeholder="e.g., Tommy Thompson Park, Toronto"
+              className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue placeholder-pastel-blue/50 focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple transition-colors"
             />
           </div>
 
@@ -223,15 +282,18 @@ function EditModal({
   )
 }
 
-function AdminDashboard() {
+function AdminDashboard({ onLogout }: { onLogout: () => void }) {
   const [formData, setFormData] = useState({
     category: 'birding' as 'birding' | 'fishing' | 'planespotting',
     species: '',
     scientificName: '',
     dateCaptured: '',
+    location: '',
+    airline: '',
     photo: null as File | null,
   })
   const [uploading, setUploading] = useState(false)
+  const [uploadStatus, setUploadStatus] = useState('')
   const [success, setSuccess] = useState('')
   const [error, setError] = useState('')
   const [photos, setPhotos] = useState<Photo[]>([])
@@ -255,34 +317,29 @@ function AdminDashboard() {
     }
   }
 
-  useEffect(() => {
-    fetchPhotos()
-  }, [selectedCategory])
-
-  const fetchPhotos = async () => {
+  const fetchPhotos = useCallback(async () => {
     try {
-      setLoadingPhotos(true)
-      const response = await fetch('/api/photos')
+      const response = await fetch(`/api/photos?category=${selectedCategory}`, {
+        cache: 'no-store',
+      })
       const data = await response.json()
-      let allPhotos: Photo[] = data.photos || []
-      
-      // Filter by category if selected
-      if (selectedCategory) {
-        allPhotos = allPhotos.filter(p => p.category === selectedCategory)
-      }
-      
-      // Sort by uploadedAt descending (latest first)
-      allPhotos.sort((a, b) => 
-        new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
+      const allPhotos: Photo[] = data.photos || []
+      allPhotos.sort(
+        (a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
       )
-      
       setPhotos(allPhotos)
     } catch (error) {
       console.error('Error fetching photos:', error)
     } finally {
       setLoadingPhotos(false)
     }
-  }
+  }, [selectedCategory])
+
+  useEffect(() => {
+    // Async data fetch: the state updates happen after the request resolves
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void fetchPhotos()
+  }, [fetchPhotos])
 
   const handleDelete = async (id: string) => {
     if (!confirm('Are you sure you want to delete this photo?')) {
@@ -290,31 +347,18 @@ function AdminDashboard() {
     }
 
     setDeletingId(id)
-    const token = localStorage.getItem('adminToken')
-    
-    if (!token) {
-      setError('Not authenticated')
-      setDeletingId(null)
-      return
-    }
 
     try {
-      const response = await fetch(`/api/photos/${id}`, {
-        method: 'DELETE',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      })
-
+      const response = await fetch(`/api/photos/${id}`, { method: 'DELETE' })
       if (response.ok) {
         setSuccess('Photo deleted successfully!')
         setTimeout(() => setSuccess(''), 3000)
         fetchPhotos()
       } else {
-        const data = await response.json()
+        const data = await response.json().catch(() => ({}))
         setError(data.error || 'Failed to delete photo')
       }
-    } catch (error) {
+    } catch {
       setError('An error occurred. Please try again.')
     } finally {
       setDeletingId(null)
@@ -335,22 +379,9 @@ function AdminDashboard() {
     setError('')
     setSuccess('')
 
-    const token = localStorage.getItem('adminToken')
-    if (!token) {
-      setError('Not authenticated')
-      setUpdatingEXIF(false)
-      return
-    }
-
     try {
-      const response = await fetch('/api/photos/update-exif', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      })
-
-      const data = await response.json()
+      const response = await fetch('/api/photos/update-exif', { method: 'POST' })
+      const data = await response.json().catch(() => ({}))
 
       if (response.ok) {
         setExifUpdateResult(data.results)
@@ -360,29 +391,20 @@ function AdminDashboard() {
       } else {
         setError(data.error || 'Failed to update EXIF data')
       }
-    } catch (error) {
+    } catch {
       setError('An error occurred while updating EXIF data')
     } finally {
       setUpdatingEXIF(false)
     }
   }
 
-  const handleSaveEdit = async (updates: { species: string; scientificName: string; dateCaptured: string }) => {
+  const handleSaveEdit = async (updates: EditUpdates) => {
     if (!editingPhoto) return
-
-    const token = localStorage.getItem('adminToken')
-    if (!token) {
-      setError('Not authenticated')
-      return
-    }
 
     try {
       const response = await fetch(`/api/photos/${editingPhoto.id}`, {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates),
       })
 
@@ -392,50 +414,85 @@ function AdminDashboard() {
         setEditingPhoto(null)
         fetchPhotos()
       } else {
-        const data = await response.json()
+        const data = await response.json().catch(() => ({}))
         setError(data.error || 'Failed to update photo')
       }
-    } catch (error) {
+    } catch {
       setError('An error occurred. Please try again.')
     }
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setUploading(true)
     setSuccess('')
     setError('')
 
-    if (!formData.photo) {
+    const file = formData.photo
+    if (!file) {
       setError('Please select a photo')
-      setUploading(false)
       return
     }
 
-    const token = localStorage.getItem('adminToken')
-    if (!token) {
-      setError('Not authenticated')
-      setUploading(false)
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/avif']
+    if (!allowedTypes.includes(file.type)) {
+      setError('Unsupported file type. Upload a JPEG, PNG, WebP or AVIF image.')
+      return
+    }
+    if (file.size > 60 * 1024 * 1024) {
+      setError('Photo must be 60 MB or smaller')
       return
     }
 
-    const uploadFormData = new FormData()
-    uploadFormData.append('category', formData.category)
-    uploadFormData.append('species', formData.species)
-    uploadFormData.append('scientificName', formData.scientificName)
-    uploadFormData.append('dateCaptured', formData.dateCaptured)
-    uploadFormData.append('photo', formData.photo)
-
+    setUploading(true)
     try {
-      const response = await fetch('/api/photos/upload', {
+      // 1. Ask the server for a presigned upload URL
+      setUploadStatus('Preparing upload...')
+      const urlResponse = await fetch('/api/photos/upload-url', {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-        body: uploadFormData,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: file.name, contentType: file.type, size: file.size }),
       })
+      const urlData = await urlResponse.json().catch(() => ({}))
+      if (!urlResponse.ok) {
+        setError(urlData.error || 'Failed to prepare upload')
+        return
+      }
 
-      const data = await response.json()
+      // 2. Upload the original straight to the private R2 bucket
+      setUploadStatus('Uploading photo...')
+      let putResponse: Response
+      try {
+        putResponse = await fetch(urlData.uploadUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': file.type },
+          body: file,
+        })
+      } catch {
+        setError('Could not reach photo storage. Please check your connection and try again.')
+        return
+      }
+      if (!putResponse.ok) {
+        setError(`Upload to storage failed (HTTP ${putResponse.status}). Please try again.`)
+        return
+      }
+
+      // 3. Ask the server to process the image and save the entry
+      setUploadStatus('Processing photo...')
+      const response = await fetch('/api/photos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          photoId: urlData.photoId,
+          originalKey: urlData.key,
+          category: formData.category,
+          species: formData.species,
+          scientificName: formData.scientificName,
+          dateCaptured: formData.dateCaptured,
+          location: formData.location,
+          airline: formData.category === 'planespotting' ? formData.airline : '',
+        }),
+      })
+      const data = await response.json().catch(() => ({}))
 
       if (response.ok) {
         setSuccess('Photo uploaded successfully!')
@@ -444,20 +501,21 @@ function AdminDashboard() {
           species: '',
           scientificName: '',
           dateCaptured: '',
+          location: '',
+          airline: '',
           photo: null,
         })
-        // Reset file input
         const fileInput = document.getElementById('photo') as HTMLInputElement
         if (fileInput) fileInput.value = ''
-        // Refresh photos list
         fetchPhotos()
       } else {
-        setError(data.error || 'Failed to upload photo')
+        setError(data.error || 'Failed to process photo')
       }
-    } catch (error) {
+    } catch {
       setError('An error occurred. Please try again.')
     } finally {
       setUploading(false)
+      setUploadStatus('')
     }
   }
 
@@ -485,12 +543,21 @@ function AdminDashboard() {
             <h1 className="text-2xl font-bold bg-gradient-to-r from-pastel-blue via-pastel-purple to-pastel-pink bg-clip-text text-transparent">
               Admin Dashboard
             </h1>
-            <a
-              href="/"
-              className="text-sm text-pastel-blue hover:text-pastel-purple font-medium transition-colors"
-            >
-              ← Back to Portfolio
-            </a>
+            <div className="flex items-center gap-5">
+              <Link
+                href="/"
+                className="text-sm text-pastel-blue hover:text-pastel-purple font-medium transition-colors"
+              >
+                ← Back to Portfolio
+              </Link>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="text-sm text-pastel-blue/70 hover:text-pastel-pink font-medium transition-colors"
+              >
+                Log out
+              </button>
+            </div>
           </div>
         </div>
       </nav>
@@ -536,7 +603,7 @@ function AdminDashboard() {
 
             <div>
               <label htmlFor="scientificName" className="block text-sm font-medium text-pastel-blue mb-2">
-                {formData.category === 'airplanes' ? 'Registration' : 'Scientific Name'}
+                {formData.category === 'planespotting' ? 'Registration' : 'Scientific Name'}
               </label>
               <input
                 type="text"
@@ -549,6 +616,23 @@ function AdminDashboard() {
                 required
               />
             </div>
+
+            {formData.category === 'planespotting' && (
+              <div>
+                <label htmlFor="airline" className="block text-sm font-medium text-pastel-blue mb-2">
+                  Airline
+                </label>
+                <input
+                  type="text"
+                  id="airline"
+                  name="airline"
+                  value={formData.airline}
+                  onChange={handleInputChange}
+                  className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue placeholder-pastel-blue/50 focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple transition-colors"
+                  placeholder="e.g., Air Canada"
+                />
+              </div>
+            )}
 
             <div>
               <label htmlFor="dateCaptured" className="block text-sm font-medium text-pastel-blue mb-2">
@@ -566,6 +650,27 @@ function AdminDashboard() {
             </div>
 
             <div>
+              <label htmlFor="location" className="block text-sm font-medium text-pastel-blue mb-2">
+                Location <span className="text-pastel-blue/50 font-normal">(general)</span>
+              </label>
+              <input
+                type="text"
+                id="location"
+                name="location"
+                value={formData.location}
+                onChange={handleInputChange}
+                className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue placeholder-pastel-blue/50 focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple transition-colors"
+                placeholder={
+                  formData.category === 'planespotting'
+                    ? 'e.g., Toronto Pearson (YYZ)'
+                    : formData.category === 'fishing'
+                      ? 'e.g., Lake Simcoe, ON'
+                      : 'e.g., Tommy Thompson Park, Toronto'
+                }
+              />
+            </div>
+
+            <div>
               <label htmlFor="photo" className="block text-sm font-medium text-pastel-blue mb-2">
                 Photo
               </label>
@@ -573,7 +678,7 @@ function AdminDashboard() {
                 type="file"
                 id="photo"
                 name="photo"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp,image/avif"
                 onChange={handleFileChange}
                 className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-pastel-purple file:text-dark-bg hover:file:bg-pastel-blue transition-colors focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple"
                 required
@@ -597,7 +702,7 @@ function AdminDashboard() {
               disabled={uploading}
               className="w-full bg-gradient-to-r from-pastel-blue to-pastel-purple text-dark-bg py-3 px-4 rounded-lg font-semibold hover:from-pastel-purple hover:to-pastel-pink transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-pastel-purple/30"
             >
-              {uploading ? 'Uploading...' : 'Upload Photo'}
+              {uploading ? uploadStatus || 'Uploading...' : 'Upload Photo'}
             </button>
           </form>
         </div>
@@ -703,9 +808,10 @@ function AdminDashboard() {
                       setAllPhotosForSpecies(speciesPhotos)
                     }}
                   >
-                    <img
-                      src={`/uploads/${photo.filename}`}
+                    <PhotoImage
+                      photo={photo}
                       alt={photo.species}
+                      sizes="(min-width: 1280px) 300px, (min-width: 640px) 45vw, 92vw"
                       className="w-full h-full object-cover"
                     />
                   </div>
@@ -716,9 +822,9 @@ function AdminDashboard() {
                     <p className="text-xs text-pastel-purple/70 mb-3 truncate">
                       {photo.scientificName}
                     </p>
-                    {photo.category === 'planespotting' && (
-                      <p className="text-xs text-pastel-blue/50 mb-1">
-                        Type: {photo.species} | Reg: {photo.scientificName}
+                    {(photo.airline || photo.location) && (
+                      <p className="text-xs text-pastel-blue/50 mb-1 truncate">
+                        {[photo.airline, photo.location].filter(Boolean).join(' · ')}
                       </p>
                     )}
                     <p className="text-xs text-pastel-blue/70 mb-2">
