@@ -101,14 +101,35 @@ export async function loadLocationOptions(): Promise<CatalogOption[]> {
   }
   merged.sort((a, b) => a.localeCompare(b))
 
-  return merged.map((label) => ({
+  return merged.map(toLocationOption)
+}
+
+function toLocationOption(label: string): CatalogOption {
+  return {
     label,
     detail: '',
     keywords: '',
     sLabel: normalize(label),
     sDetail: '',
     sKeywords: [],
-  }))
+  }
+}
+
+/**
+ * Remote location suggestions via our /api/places proxy (Photon, OpenStreetMap).
+ * Used alongside the local suggestions for the Location field.
+ */
+export async function loadPhotonLocations(query: string): Promise<CatalogOption[]> {
+  const q = query.trim()
+  if (q.length < 2) return []
+  try {
+    const res = await fetch(`/api/places?q=${encodeURIComponent(q)}`, { cache: 'no-store' })
+    if (!res.ok) return []
+    const data = (await res.json()) as { suggestions?: string[] }
+    return (data.suggestions || []).map(toLocationOption)
+  } catch {
+    return []
+  }
 }
 
 function hasWordStart(haystack: string, needle: string): boolean {

@@ -75,8 +75,9 @@ Rebuild them with `npm run build:catalog` (needs network access; commit the resu
 
 ### Location autocomplete + EXIF prefill
 
-- The photo field is the first step of the upload form. When a photo is chosen, EXIF is read **in the browser** (via `exifr`): `DateTimeOriginal` fills the capture date and GPS coordinates are reverse-geocoded through `/api/geocode` (BigDataCloud, server-side) into a general place name like `Toronto, ON`.
-- The Location field autocompletes from places already used in the photo library (`GET /api/locations`) merged with `locations.json`, so suggestions grow as you add photos.
+- The photo field is the first step of the upload form. When a photo is chosen, EXIF is read **in the browser** (via `exifr`): `DateTimeOriginal` fills the capture date and GPS coordinates are reverse-geocoded through `/api/geocode` (Photon / OpenStreetMap first, BigDataCloud as fallback) into a general place name like `Toronto, ON`.
+- The Location field autocompletes from places already used in the photo library (`GET /api/locations`) merged with `locations.json`, plus live place suggestions from **Photon** (`photon.komoot.io`, OpenStreetMap data — free, no API key) via `/api/places`. Results are filtered to general places (cities, parks, lakes/rivers, airports) — no businesses or street addresses. Suggestions grow as you add photos.
+- Map search and reverse geocoding use Photon (© OpenStreetMap contributors). The public Photon instance is best-effort; if it's unavailable the field falls back to the local suggestions and BigDataCloud.
 
 ## Scripts
 

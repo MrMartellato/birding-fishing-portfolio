@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { searchCatalog, type CatalogOption, type SearchMode } from './catalog'
 
 type CatalogComboboxProps = {
@@ -11,6 +11,11 @@ type CatalogComboboxProps = {
   onSelect?: (option: CatalogOption) => void
   options: CatalogOption[]
   searchMode?: SearchMode
+  /**
+   * Optional async suggestions (e.g. Photon place lookup). Local matches are
+   * shown first, then remote results, de-duplicated.
+   */
+  remoteSearch?: (query: string) => Promise<CatalogOption[]>
   placeholder?: string
   required?: boolean
 }
@@ -27,19 +32,64 @@ export default function CatalogCombobox({
   onSelect,
   options,
   searchMode = 'label',
+  remoteSearch,
   placeholder,
   required = false,
 }: CatalogComboboxProps) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
+  const [remote, setRemote] = useState<{ query: string; options: CatalogOption[] } | null>(null)
   const listId = useId()
 
-  const suggestions = useMemo(
-    () => searchCatalog(options, value, searchMode),
-    [options, value, searchMode]
+  const trimmed = value.trim()
+  const useRemote = Boolean(remoteSearch) && trimmed.length >= 2
+
+  // Debounced remote lookup (location suggestions via Photon)
+  useEffect(() => {
+    if (!remoteSearch) return
+    const q = value.trim()
+    if (q.length < 2) return
+    let cancelled = false
+    const timer = setTimeout(() => {
+      remoteSearch(q)
+        .then((results) => {
+          if (!cancelled) setRemote({ query: q, options: results })
+        })
+        .catch(() => {
+          if (!cancelled) setRemote({ query: q, options: [] })
+        })
+    }, 280)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [value, remoteSearch])
+
+  const localSuggestions = useMemo(
+    () => searchCatalog(options, value, searchMode, useRemote ? 4 : 12),
+    [options, value, searchMode, useRemote]
   )
 
-  const showList = open && options.length > 0
+  const remoteOptions = useMemo(
+    () => (remote && remote.query === trimmed ? remote.options : []),
+    [remote, trimmed]
+  )
+  const remotePending = useRemote && remote?.query !== trimmed
+
+  const suggestions = useMemo(() => {
+    if (!useRemote) return localSuggestions
+    const seen = new Set<string>()
+    const merged: CatalogOption[] = []
+    for (const option of [...localSuggestions, ...remoteOptions]) {
+      const key = option.label.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      merged.push(option)
+    }
+    return merged.slice(0, 12)
+  }, [useRemote, localSuggestions, remoteOptions])
+
+  const showList = open && (options.length > 0 || useRemote)
   const activeIndex = active >= 0 && active < suggestions.length ? active : -1
 
   const choose = (option: CatalogOption) => {
@@ -143,7 +193,9 @@ export default function CatalogCombobox({
         >
           {suggestions.length === 0 ? (
             <li role="presentation" className="px-3 py-2 text-xs text-pastel-blue/60">
-              No matches — keep your own wording, or try a shorter search.
+              {remotePending
+                ? 'Searching places…'
+                : 'No matches — keep your own wording, or try a shorter search.'}
             </li>
           ) : (
             suggestions.map((option, index) => (

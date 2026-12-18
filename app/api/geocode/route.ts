@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { formatPhotonReverse, type PhotonFeature } from '@/lib/photon'
 
 export const dynamic = 'force-dynamic'
 
@@ -8,7 +9,7 @@ function str(value: unknown): string {
 
 /**
  * Turn a BigDataCloud reverse-geocode response into a short, general place
- * name like "Toronto, ON" or "London, England" (never a street address).
+ * name like "Toronto, ON" (used as a fallback when Photon can't resolve a place).
  */
 export function formatGeneralLocation(data: Record<string, unknown>): string | null {
   const city = str(data.city)
@@ -34,6 +35,42 @@ export function formatGeneralLocation(data: Record<string, unknown>): string | n
   return countryName ? `${place}, ${countryName}` : place
 }
 
+async function reverseViaPhoton(lat: number, lon: number): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}&limit=1&lang=en`,
+      {
+        headers: { 'User-Agent': 'birding-fishing-portfolio/1.0 (personal life-list admin)' },
+        signal: AbortSignal.timeout(5000),
+        cache: 'no-store',
+      }
+    )
+    if (!res.ok) return null
+    const data = (await res.json()) as { features?: PhotonFeature[] }
+    return formatPhotonReverse(data.features?.[0])
+  } catch {
+    return null
+  }
+}
+
+async function reverseViaBigDataCloud(lat: number, lon: number): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`,
+      {
+        headers: { 'User-Agent': 'birding-fishing-portfolio/1.0' },
+        signal: AbortSignal.timeout(6000),
+        cache: 'no-store',
+      }
+    )
+    if (!res.ok) return null
+    const data = (await res.json()) as Record<string, unknown>
+    return formatGeneralLocation(data)
+  } catch {
+    return null
+  }
+}
+
 /** GET /api/geocode?lat=..&lon=.. — general place name for EXIF GPS coordinates. */
 export async function GET(request: NextRequest) {
   const lat = Number(request.nextUrl.searchParams.get('lat'))
@@ -48,23 +85,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid coordinates' }, { status: 400 })
   }
 
-  try {
-    const response = await fetch(
-      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`,
-      {
-        headers: { 'User-Agent': 'birding-fishing-portfolio/1.0' },
-        signal: AbortSignal.timeout(6000),
-        cache: 'no-store',
-      }
-    )
-    if (!response.ok) throw new Error(`Geocoder responded ${response.status}`)
-    const data = (await response.json()) as Record<string, unknown>
-    return NextResponse.json({ location: formatGeneralLocation(data) })
-  } catch (error) {
-    console.warn(
-      'Reverse geocoding failed:',
-      error instanceof Error ? error.message : error
-    )
-    return NextResponse.json({ location: null })
-  }
+  // Photon (OpenStreetMap) first, BigDataCloud as a fallback
+  const location = (await reverseViaPhoton(lat, lon)) || (await reverseViaBigDataCloud(lat, lon))
+  if (!location) console.warn('Reverse geocoding returned no place name for', lat, lon)
+  return NextResponse.json({ location })
 }

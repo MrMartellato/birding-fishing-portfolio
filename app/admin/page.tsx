@@ -8,6 +8,7 @@ import CatalogCombobox from '@/app/components/CatalogCombobox'
 import {
   loadAirlines,
   loadLocationOptions,
+  loadPhotonLocations,
   loadSpeciesCatalog,
   type CatalogOption,
 } from '@/app/components/catalog'
@@ -353,6 +354,7 @@ function EditModal({
               value={formData.location}
               onChange={(value) => setFormData((prev) => ({ ...prev, location: value }))}
               options={locationOptions}
+              remoteSearch={loadPhotonLocations}
               placeholder="Start typing a place…"
             />
           </div>
@@ -919,10 +921,12 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
                 value={formData.location}
                 onChange={(value) => setFormData((prev) => ({ ...prev, location: value }))}
                 options={locationOptions}
+                remoteSearch={loadPhotonLocations}
                 placeholder="Start typing a place…"
               />
               <p className="mt-1.5 text-xs text-pastel-blue/45">
-                General area only (park, lake, city or airport). Suggestions grow from locations you’ve already used.
+                General area only (park, lake, city or airport). Suggestions include places you’ve already
+                used plus live results from OpenStreetMap (Photon).
               </p>
             </div>
 
