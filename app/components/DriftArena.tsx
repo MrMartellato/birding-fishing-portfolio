@@ -75,7 +75,7 @@ function computeLayout(items: GroupedPhoto[], width: number): Layout {
   const baseW =
     cols === 1
       ? Math.min(width - padX * 2, compact ? 300 : 340)
-      : Math.max(132, Math.min(268, cellW * (compact ? 0.8 : 0.76)))
+      : Math.max(compact ? 108 : 140, Math.min(268, cellW * 0.72))
 
   const rows = Math.ceil(items.length / cols)
   const rowHeights = Array.from({ length: rows }, () => baseW * 0.92)
@@ -88,16 +88,29 @@ function computeLayout(items: GroupedPhoto[], width: number): Layout {
     const remainingInRow = Math.min(cols, items.length - row * cols)
     const rowOffset = remainingInRow < cols ? ((cols - remainingInRow) * cellW) / 2 : 0
 
-    // Each card keeps its photo's natural aspect ratio — no cropping
+    // Each card keeps its photo's natural aspect ratio — no cropping.
+    // Width grows with the aspect ratio (area stays roughly constant relative
+    // to a 4:5 portrait) so landscape photos don't look smaller than verticals.
     const photo = item.latestPhoto
     const aspect =
       photo && photo.width > 0 && photo.height > 0 ? photo.width / photo.height : 0.8
+    const widthFactor = Math.sqrt(Math.min(aspect, 2.2) / 0.75)
 
     const featured = index === 0 && cols > 1 && items.length > 1
-    let scale = featured ? 1.08 : 0.95 + rng() * 0.11
-    if (aspect > 2.1 || aspect < 0.6) scale = Math.min(scale, 1)
-    const w = baseW * scale
-    const h = w / aspect
+    let scale = featured ? 1.1 : 0.9 + rng() * 0.18
+    if (aspect > 2.1 || aspect < 0.58) scale = Math.min(scale, 0.95)
+    let w = baseW * widthFactor * scale
+    let h = w / aspect
+
+    // A single wide plate shouldn't overflow the arena on narrow screens
+    if (cols === 1) {
+      const maxW = width - padX * 2 - 36
+      if (w > maxW) {
+        const fit = maxW / w
+        w *= fit
+        h *= fit
+      }
+    }
 
     rowHeights[row] = Math.max(rowHeights[row], h + (compact ? 46 : 82))
 
@@ -107,8 +120,8 @@ function computeLayout(items: GroupedPhoto[], width: number): Layout {
       w,
       h,
       xBase: padX + col * cellW + cellW / 2 + rowOffset,
-      jitterX: (rng() - 0.5) * cellW * (compact ? 0.05 : 0.18),
-      rot: (rng() - 0.5) * (compact ? 4 : 7),
+      jitterX: (rng() - 0.5) * cellW * (compact ? 0.04 : 0.15),
+      rot: (rng() - 0.5) * (compact ? 5 : 10),
       depth: 0.45 + rng() * 0.85,
       bobDur: 6.5 + rng() * 5.5,
       bobDelay: -rng() * 8,
@@ -125,7 +138,7 @@ function computeLayout(items: GroupedPhoto[], width: number): Layout {
 
   const slots: Slot[] = drafts.map((draft) => {
     const rng = makeRng(hashString(draft.key) ^ 0x51ed270b)
-    const jitterY = (rng() - 0.5) * rowHeights[draft.row] * (compact ? 0.05 : 0.1)
+    const jitterY = (rng() - 0.5) * rowHeights[draft.row] * (compact ? 0.05 : 0.11)
 
     // Keep the card (including its 1.32x hover enlargement) inside the arena
     const hoverHalfW = draft.w * HOVER_SPREAD
