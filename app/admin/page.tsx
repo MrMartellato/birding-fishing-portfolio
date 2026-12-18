@@ -4,7 +4,9 @@ import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import PhotoModal from '@/app/components/PhotoModal'
 import PhotoImage from '@/app/components/PhotoImage'
-import type { Photo } from '@/lib/types'
+import CatalogCombobox from '@/app/components/CatalogCombobox'
+import { loadAirlines, loadSpeciesCatalog, type CatalogOption } from '@/app/components/catalog'
+import type { Category, Photo } from '@/lib/types'
 
 export default function AdminPage() {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
@@ -121,6 +123,37 @@ export default function AdminPage() {
   return <AdminDashboard onLogout={handleLogout} />
 }
 
+/** Species/aircraft + airline suggestions for the admin forms. */
+function useCatalogOptions(category: Category): {
+  species: CatalogOption[]
+  airlines: CatalogOption[]
+} {
+  const [loaded, setLoaded] = useState<{
+    category: Category
+    species: CatalogOption[]
+    airlines: CatalogOption[]
+  }>(() => ({ category, species: [], airlines: [] }))
+
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([
+      loadSpeciesCatalog(category),
+      category === 'planespotting' ? loadAirlines() : Promise.resolve<CatalogOption[]>([]),
+    ])
+      .then(([species, airlines]) => {
+        if (!cancelled) setLoaded({ category, species, airlines })
+      })
+      .catch((error) => console.error('Failed to load catalog:', error))
+    return () => {
+      cancelled = true
+    }
+  }, [category])
+
+  return loaded.category === category
+    ? { species: loaded.species, airlines: loaded.airlines }
+    : { species: [], airlines: [] }
+}
+
 type EditUpdates = {
   species: string
   scientificName: string
@@ -145,6 +178,7 @@ function EditModal({
     location: photo.location || '',
     airline: photo.airline || '',
   })
+  const { species: speciesOptions, airlines: airlineOptions } = useCatalogOptions(photo.category)
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -193,12 +227,27 @@ function EditModal({
             <label htmlFor="edit-species" className="block text-sm font-medium text-pastel-blue mb-2">
               {photo.category === 'planespotting' ? 'Type' : 'Species'}
             </label>
-            <input
-              type="text"
+            <CatalogCombobox
               id="edit-species"
               value={formData.species}
-              onChange={(e) => setFormData({ ...formData, species: e.target.value })}
-              className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue placeholder-pastel-blue/50 focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple transition-colors"
+              onChange={(value) => setFormData((prev) => ({ ...prev, species: value }))}
+              onSelect={(option) => {
+                if (photo.category === 'planespotting') {
+                  setFormData((prev) => ({ ...prev, species: option.label }))
+                } else {
+                  setFormData((prev) => ({
+                    ...prev,
+                    species: option.label,
+                    scientificName: option.detail,
+                  }))
+                }
+              }}
+              options={speciesOptions}
+              placeholder={
+                photo.category === 'planespotting'
+                  ? 'Start typing an aircraft type…'
+                  : 'Start typing a species name…'
+              }
               required
             />
           </div>
@@ -207,14 +256,33 @@ function EditModal({
             <label htmlFor="edit-scientific" className="block text-sm font-medium text-pastel-blue mb-2">
               {photo.category === 'planespotting' ? 'Registration' : 'Scientific Name'}
             </label>
-            <input
-              type="text"
-              id="edit-scientific"
-              value={formData.scientificName}
-              onChange={(e) => setFormData({ ...formData, scientificName: e.target.value })}
-              className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue placeholder-pastel-blue/50 focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple transition-colors"
-              required
-            />
+            {photo.category === 'planespotting' ? (
+              <input
+                type="text"
+                id="edit-scientific"
+                value={formData.scientificName}
+                onChange={(e) => setFormData({ ...formData, scientificName: e.target.value })}
+                className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue placeholder-pastel-blue/50 focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple transition-colors"
+                required
+              />
+            ) : (
+              <CatalogCombobox
+                id="edit-scientific"
+                value={formData.scientificName}
+                onChange={(value) => setFormData((prev) => ({ ...prev, scientificName: value }))}
+                onSelect={(option) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    species: option.label,
+                    scientificName: option.detail,
+                  }))
+                }
+                options={speciesOptions}
+                searchMode="detail"
+                placeholder="Start typing a scientific name…"
+                required
+              />
+            )}
           </div>
 
           {photo.category === 'planespotting' && (
@@ -222,13 +290,12 @@ function EditModal({
               <label htmlFor="edit-airline" className="block text-sm font-medium text-pastel-blue mb-2">
                 Airline
               </label>
-              <input
-                type="text"
+              <CatalogCombobox
                 id="edit-airline"
                 value={formData.airline}
-                onChange={(e) => setFormData({ ...formData, airline: e.target.value })}
+                onChange={(value) => setFormData((prev) => ({ ...prev, airline: value }))}
+                options={airlineOptions}
                 placeholder="e.g., Air Canada"
-                className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue placeholder-pastel-blue/50 focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple transition-colors"
               />
             </div>
           )}
@@ -306,9 +373,22 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
   const [updatingEXIF, setUpdatingEXIF] = useState(false)
   const [exifUpdateResult, setExifUpdateResult] = useState<{ total: number; updated: number; skipped: number; errors: string[] } | null>(null)
 
+  const { species: speciesOptions, airlines: airlineOptions } = useCatalogOptions(formData.category)
+
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target
     setFormData((prev) => ({ ...prev, [name]: value }))
+  }
+
+  const handleCategoryChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const category = e.target.value as Category
+    setFormData((prev) => ({
+      ...prev,
+      category,
+      species: '',
+      scientificName: '',
+      airline: '',
+    }))
   }
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -575,7 +655,7 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
                 id="category"
                 name="category"
                 value={formData.category}
-                onChange={handleInputChange}
+                onChange={handleCategoryChange}
                 className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple transition-colors"
                 required
               >
@@ -589,32 +669,80 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
               <label htmlFor="species" className="block text-sm font-medium text-pastel-blue mb-2">
                 {formData.category === 'planespotting' ? 'Type' : 'Species'}
               </label>
-              <input
-                type="text"
+              <CatalogCombobox
                 id="species"
-                name="species"
                 value={formData.species}
-                onChange={handleInputChange}
-                className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue placeholder-pastel-blue/50 focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple transition-colors"
-                placeholder={formData.category === 'planespotting' ? 'e.g., Boeing 737' : 'e.g., Northern Cardinal'}
+                onChange={(value) => setFormData((prev) => ({ ...prev, species: value }))}
+                onSelect={(option) => {
+                  if (formData.category === 'planespotting') {
+                    setFormData((prev) => ({ ...prev, species: option.label }))
+                  } else {
+                    setFormData((prev) => ({
+                      ...prev,
+                      species: option.label,
+                      scientificName: option.detail,
+                    }))
+                  }
+                }}
+                options={speciesOptions}
+                placeholder={
+                  formData.category === 'planespotting'
+                    ? 'Start typing an aircraft type…'
+                    : formData.category === 'fishing'
+                      ? 'Start typing a fish species…'
+                      : 'Start typing a bird species…'
+                }
                 required
               />
+              <p className="mt-1.5 text-xs text-pastel-blue/45">
+                {formData.category === 'planespotting'
+                  ? 'Start typing to pick from the list of aircraft types. You can still enter your own text.'
+                  : 'Start typing to pick from the list — the scientific name fills in automatically. You can still enter your own text.'}
+              </p>
             </div>
 
             <div>
               <label htmlFor="scientificName" className="block text-sm font-medium text-pastel-blue mb-2">
                 {formData.category === 'planespotting' ? 'Registration' : 'Scientific Name'}
               </label>
-              <input
-                type="text"
-                id="scientificName"
-                name="scientificName"
-                value={formData.scientificName}
-                onChange={handleInputChange}
-                className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue placeholder-pastel-blue/50 focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple transition-colors"
-                placeholder={formData.category === 'planespotting' ? 'e.g., N123AB' : 'e.g., Cardinalis cardinalis'}
-                required
-              />
+              {formData.category === 'planespotting' ? (
+                <>
+                  <input
+                    type="text"
+                    id="scientificName"
+                    name="scientificName"
+                    value={formData.scientificName}
+                    onChange={handleInputChange}
+                    className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue placeholder-pastel-blue/50 focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple transition-colors"
+                    placeholder="e.g., C-GKQA"
+                    required
+                  />
+                  <p className="mt-1.5 text-xs text-pastel-blue/45">
+                    Registrations are unique to each aircraft, so this one is typed in.
+                  </p>
+                </>
+              ) : (
+                <CatalogCombobox
+                  id="scientificName"
+                  value={formData.scientificName}
+                  onChange={(value) => setFormData((prev) => ({ ...prev, scientificName: value }))}
+                  onSelect={(option) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      species: option.label,
+                      scientificName: option.detail,
+                    }))
+                  }
+                  options={speciesOptions}
+                  searchMode="detail"
+                  placeholder={
+                    formData.category === 'fishing'
+                      ? 'e.g., Micropterus salmoides'
+                      : 'e.g., Cardinalis cardinalis'
+                  }
+                  required
+                />
+              )}
             </div>
 
             {formData.category === 'planespotting' && (
@@ -622,14 +750,12 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
                 <label htmlFor="airline" className="block text-sm font-medium text-pastel-blue mb-2">
                   Airline
                 </label>
-                <input
-                  type="text"
+                <CatalogCombobox
                   id="airline"
-                  name="airline"
                   value={formData.airline}
-                  onChange={handleInputChange}
-                  className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue placeholder-pastel-blue/50 focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple transition-colors"
-                  placeholder="e.g., Air Canada"
+                  onChange={(value) => setFormData((prev) => ({ ...prev, airline: value }))}
+                  options={airlineOptions}
+                  placeholder="Start typing an airline name…"
                 />
               </div>
             )}

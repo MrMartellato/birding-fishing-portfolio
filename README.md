@@ -59,10 +59,24 @@ Go to `/admin` and log in with `ADMIN_PASSWORD`. The session is kept in an httpO
 
 Browser uploads send a `PUT` request straight to the private R2 bucket, so that bucket needs a CORS policy allowing `PUT` with the `Content-Type` header from your site origin (and `http://localhost:3000` for local development).
 
+## Species / type autocomplete
+
+The admin forms suggest names as you type and fill in the matching scientific name (birds & fish), aircraft type (planespotting) or airline. The catalogs are static JSON files in `public/catalog/`:
+
+| File | Entries | Source |
+| --- | --- | --- |
+| `birding.json` | ~11,200 bird species (common + scientific name) | eBird/Clements taxonomy (Cornell Lab of Ornithology) |
+| `fishing.json` | ~220 fish species (common + scientific name + aliases) | [FishRadar fishing-species-catalog](https://github.com/linkanlabs-ctrl/fishing-species-catalog) (CC BY 4.0) plus curated North American species |
+| `aircraft.json` | ~260 aircraft types + codes/aliases | [OpenFlights](https://openflights.org/data.php) `planes.dat` (ODbL) plus curated types |
+| `airlines.json` | ~1,250 active airlines + codes/country | [OpenFlights](https://openflights.org/data.php) `airlines.dat` (ODbL) plus a few Canadian carriers |
+
+Rebuild them with `npm run build:catalog` (needs network access; commit the resulting JSON). Typing something that isn't in a catalog still works — the fields remain free text.
+
 ## Scripts
 
 - `npm run dev` — start the dev server
 - `npm run build` / `npm run start` — production build / server
 - `npm run lint` — ESLint
 - `npm run db:migrate` — create/update the Postgres schema
+- `npm run build:catalog` — regenerate the autocomplete JSON in `public/catalog/`
 - `npm run seed:demo` — replace demo rows (`is_demo = true`) with freshly rendered demo photos; real photos are untouched

@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs",
+    "build:catalog": "node scripts/build-catalog.mjs",
     "seed:demo": "node --env-file-if-exists=.env.local scripts/seed-demo.mjs"
   },
   "dependencies": {
