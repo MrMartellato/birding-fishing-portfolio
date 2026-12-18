@@ -5,7 +5,12 @@ import Link from 'next/link'
 import PhotoModal from '@/app/components/PhotoModal'
 import PhotoImage from '@/app/components/PhotoImage'
 import CatalogCombobox from '@/app/components/CatalogCombobox'
-import { loadAirlines, loadSpeciesCatalog, type CatalogOption } from '@/app/components/catalog'
+import {
+  loadAirlines,
+  loadLocationOptions,
+  loadSpeciesCatalog,
+  type CatalogOption,
+} from '@/app/components/catalog'
 import type { Category, Photo } from '@/lib/types'
 
 export default function AdminPage() {
@@ -154,6 +159,30 @@ function useCatalogOptions(category: Category): {
     : { species: [], airlines: [] }
 }
 
+/** Location suggestions: places already used in the library + starter list. */
+function useLocationOptions(): {
+  locations: CatalogOption[]
+  refreshLocations: () => void
+} {
+  const [locations, setLocations] = useState<CatalogOption[]>([])
+  const [reloadToken, setReloadToken] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    loadLocationOptions()
+      .then((options) => {
+        if (!cancelled) setLocations(options)
+      })
+      .catch((error) => console.error('Failed to load locations:', error))
+    return () => {
+      cancelled = true
+    }
+  }, [reloadToken])
+
+  const refreshLocations = useCallback(() => setReloadToken((value) => value + 1), [])
+  return { locations, refreshLocations }
+}
+
 type EditUpdates = {
   species: string
   scientificName: string
@@ -179,6 +208,7 @@ function EditModal({
     airline: photo.airline || '',
   })
   const { species: speciesOptions, airlines: airlineOptions } = useCatalogOptions(photo.category)
+  const { locations: locationOptions } = useLocationOptions()
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -318,13 +348,12 @@ function EditModal({
             <label htmlFor="edit-location" className="block text-sm font-medium text-pastel-blue mb-2">
               Location <span className="text-pastel-blue/50 font-normal">(general)</span>
             </label>
-            <input
-              type="text"
+            <CatalogCombobox
               id="edit-location"
               value={formData.location}
-              onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-              placeholder="e.g., Tommy Thompson Park, Toronto"
-              className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue placeholder-pastel-blue/50 focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple transition-colors"
+              onChange={(value) => setFormData((prev) => ({ ...prev, location: value }))}
+              options={locationOptions}
+              placeholder="Start typing a place…"
             />
           </div>
 
@@ -372,8 +401,10 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
   const [selectedCategory, setSelectedCategory] = useState<'birding' | 'fishing' | 'planespotting'>('birding')
   const [updatingEXIF, setUpdatingEXIF] = useState(false)
   const [exifUpdateResult, setExifUpdateResult] = useState<{ total: number; updated: number; skipped: number; errors: string[] } | null>(null)
+  const [exifNote, setExifNote] = useState('')
 
   const { species: speciesOptions, airlines: airlineOptions } = useCatalogOptions(formData.category)
+  const { locations: locationOptions, refreshLocations } = useLocationOptions()
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target
@@ -391,9 +422,90 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
     }))
   }
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      setFormData((prev) => ({ ...prev, photo: e.target.files![0] }))
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    // A new photo starts with a clean auto-filled date/location
+    setFormData((prev) => ({ ...prev, photo: file, dateCaptured: '', location: '' }))
+    setExifNote('Reading EXIF data…')
+    setError('')
+
+    if (!/^image\/(jpeg|png|webp|avif)$/i.test(file.type)) {
+      setExifNote('')
+      return
+    }
+
+    try {
+      // Read EXIF in the browser (works on the File directly, no upload needed)
+      const exifr = (await import('exifr')).default
+      const data = (await exifr
+        .parse(file, { gps: true, mergeOutput: true, reviveValues: true })
+        .catch(() => null)) as Record<string, unknown> | null
+
+      if (!data) {
+        setExifNote('No EXIF data found — enter the date and location manually.')
+        return
+      }
+
+      // 1. Capture date
+      const rawDate = data.DateTimeOriginal ?? data.CreateDate ?? data.DateTimeDigitized
+      let dateValue = ''
+      if (rawDate instanceof Date && !Number.isNaN(rawDate.getTime())) {
+        const year = rawDate.getFullYear()
+        const month = String(rawDate.getMonth() + 1).padStart(2, '0')
+        const day = String(rawDate.getDate()).padStart(2, '0')
+        dateValue = `${year}-${month}-${day}`
+      } else if (typeof rawDate === 'string') {
+        const match = /^(\d{4})[:\-](\d{2})[:\-](\d{2})/.exec(rawDate)
+        if (match) dateValue = `${match[1]}-${match[2]}-${match[3]}`
+      }
+      if (dateValue) {
+        setFormData((prev) => (prev.photo === file ? { ...prev, dateCaptured: dateValue } : prev))
+      }
+
+      // 2. GPS → general place name (via our /api/geocode proxy)
+      const lat = Number(data.latitude)
+      const lon = Number(data.longitude)
+      const hasGps =
+        Number.isFinite(lat) &&
+        Number.isFinite(lon) &&
+        !(lat === 0 && lon === 0) &&
+        Math.abs(lat) <= 90 &&
+        Math.abs(lon) <= 180
+
+      const notes: string[] = []
+      if (dateValue) notes.push('date from EXIF')
+
+      if (hasGps) {
+        try {
+          const res = await fetch(`/api/geocode?lat=${lat}&lon=${lon}`, { cache: 'no-store' })
+          const geo = (await res.json()) as { location?: string | null }
+          if (geo.location) {
+            setFormData((prev) =>
+              prev.photo === file && !prev.location.trim()
+                ? { ...prev, location: geo.location as string }
+                : prev
+            )
+            notes.push('location from GPS (general area)')
+          } else {
+            notes.push('GPS found but no place name resolved')
+          }
+        } catch {
+          notes.push('GPS found but the place lookup failed')
+        }
+      }
+
+      if (notes.length === 0) {
+        setExifNote('No EXIF date or GPS found — enter the date and location manually.')
+      } else if (!hasGps) {
+        setExifNote(`Auto-filled ${notes.join('; ')}. No GPS in this photo, so the location wasn’t filled.`)
+      } else {
+        setExifNote(`Auto-filled ${notes.join('; ')}. Edit either field if needed.`)
+      }
+    } catch (error) {
+      console.error('EXIF read failed:', error)
+      setExifNote('Could not read EXIF data — enter the date and location manually.')
     }
   }
 
@@ -434,6 +546,7 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
         setSuccess('Photo deleted successfully!')
         setTimeout(() => setSuccess(''), 3000)
         fetchPhotos()
+        refreshLocations()
       } else {
         const data = await response.json().catch(() => ({}))
         setError(data.error || 'Failed to delete photo')
@@ -493,6 +606,7 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
         setTimeout(() => setSuccess(''), 3000)
         setEditingPhoto(null)
         fetchPhotos()
+        refreshLocations()
       } else {
         const data = await response.json().catch(() => ({}))
         setError(data.error || 'Failed to update photo')
@@ -587,7 +701,9 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
         })
         const fileInput = document.getElementById('photo') as HTMLInputElement
         if (fileInput) fileInput.value = ''
+        setExifNote('')
         fetchPhotos()
+        refreshLocations()
       } else {
         setError(data.error || 'Failed to process photo')
       }
@@ -647,6 +763,25 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
           <h2 className="text-xl font-semibold text-pastel-blue mb-6">Upload New Photo</h2>
 
           <form onSubmit={handleSubmit} className="space-y-6">
+            <div>
+              <label htmlFor="photo" className="block text-sm font-medium text-pastel-blue mb-2">
+                Photo
+              </label>
+              <input
+                type="file"
+                id="photo"
+                name="photo"
+                accept="image/jpeg,image/png,image/webp,image/avif"
+                onChange={handleFileChange}
+                className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-pastel-purple file:text-dark-bg hover:file:bg-pastel-blue transition-colors focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple"
+                required
+              />
+              <p className="mt-1.5 text-xs text-pastel-blue/60">
+                {exifNote ||
+                  'Date and location are filled in automatically from the photo’s EXIF data when available. JPEG, PNG, WebP or AVIF up to 60 MB.'}
+              </p>
+            </div>
+
             <div>
               <label htmlFor="category" className="block text-sm font-medium text-pastel-blue mb-2">
                 Category
@@ -779,36 +914,16 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
               <label htmlFor="location" className="block text-sm font-medium text-pastel-blue mb-2">
                 Location <span className="text-pastel-blue/50 font-normal">(general)</span>
               </label>
-              <input
-                type="text"
+              <CatalogCombobox
                 id="location"
-                name="location"
                 value={formData.location}
-                onChange={handleInputChange}
-                className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue placeholder-pastel-blue/50 focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple transition-colors"
-                placeholder={
-                  formData.category === 'planespotting'
-                    ? 'e.g., Toronto Pearson (YYZ)'
-                    : formData.category === 'fishing'
-                      ? 'e.g., Lake Simcoe, ON'
-                      : 'e.g., Tommy Thompson Park, Toronto'
-                }
+                onChange={(value) => setFormData((prev) => ({ ...prev, location: value }))}
+                options={locationOptions}
+                placeholder="Start typing a place…"
               />
-            </div>
-
-            <div>
-              <label htmlFor="photo" className="block text-sm font-medium text-pastel-blue mb-2">
-                Photo
-              </label>
-              <input
-                type="file"
-                id="photo"
-                name="photo"
-                accept="image/jpeg,image/png,image/webp,image/avif"
-                onChange={handleFileChange}
-                className="w-full px-4 py-2 bg-dark-surface border border-pastel-purple/30 rounded-lg text-pastel-blue file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-pastel-purple file:text-dark-bg hover:file:bg-pastel-blue transition-colors focus:ring-2 focus:ring-pastel-purple focus:border-pastel-purple"
-                required
-              />
+              <p className="mt-1.5 text-xs text-pastel-blue/45">
+                General area only (park, lake, city or airport). Suggestions grow from locations you’ve already used.
+              </p>
             </div>
 
             {success && (

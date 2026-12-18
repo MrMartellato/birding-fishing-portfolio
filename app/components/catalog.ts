@@ -64,6 +64,53 @@ export function loadAirlines(): Promise<CatalogOption[]> {
   return fetchOptions('airlines')
 }
 
+let staticLocations: Promise<string[]> | null = null
+
+function fetchStaticLocations(): Promise<string[]> {
+  if (!staticLocations) {
+    staticLocations = fetch('/catalog/locations.json')
+      .then((res) => (res.ok ? (res.json() as Promise<string[]>) : []))
+      .catch(() => [])
+  }
+  return staticLocations
+}
+
+/**
+ * Location suggestions: places already used in the photo library (live from
+ * /api/locations) merged with the starter list in /catalog/locations.json.
+ * Fetched fresh each time so newly used places show up straight away.
+ */
+export async function loadLocationOptions(): Promise<CatalogOption[]> {
+  const [starter, used] = await Promise.all([
+    fetchStaticLocations(),
+    fetch('/api/locations', { cache: 'no-store' })
+      .then((res) => (res.ok ? (res.json() as Promise<{ locations?: string[] }>) : { locations: [] }))
+      .then((data) => data.locations || [])
+      .catch(() => [] as string[]),
+  ])
+
+  const seen = new Set<string>()
+  const merged: string[] = []
+  for (const name of [...used, ...starter]) {
+    const trimmed = String(name || '').trim()
+    if (!trimmed) continue
+    const key = trimmed.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    merged.push(trimmed)
+  }
+  merged.sort((a, b) => a.localeCompare(b))
+
+  return merged.map((label) => ({
+    label,
+    detail: '',
+    keywords: '',
+    sLabel: normalize(label),
+    sDetail: '',
+    sKeywords: [],
+  }))
+}
+
 function hasWordStart(haystack: string, needle: string): boolean {
   let index = haystack.indexOf(needle)
   while (index !== -1) {

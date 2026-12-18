@@ -369,12 +369,96 @@ async function buildAirlines() {
 }
 
 // ---------------------------------------------------------------------------
+// 4. Locations — starter list of general places (Ontario / Canada focused)
+// ---------------------------------------------------------------------------
+function buildLocations() {
+  const locations = [
+    // Cities / regions
+    'Toronto, ON',
+    'Mississauga, ON',
+    'Brampton, ON',
+    'Markham, ON',
+    'Richmond Hill, ON',
+    'Vaughan, ON',
+    'Oakville, ON',
+    'Burlington, ON',
+    'Hamilton, ON',
+    'Oshawa, ON',
+    'Whitby, ON',
+    'Pickering, ON',
+    'Ajax, ON',
+    'Barrie, ON',
+    'Orillia, ON',
+    'Peterborough, ON',
+    'Kingston, ON',
+    'Ottawa, ON',
+    'London, ON',
+    'Windsor, ON',
+    'Guelph, ON',
+    'Kitchener, ON',
+    'St. Catharines, ON',
+    'Niagara Falls, ON',
+    'Sudbury, ON',
+    'Thunder Bay, ON',
+    'Muskoka, ON',
+    // Birding spots and parks
+    'High Park, Toronto',
+    'Tommy Thompson Park, Toronto',
+    'Humber Bay, Toronto',
+    'Rouge National Urban Park, Toronto',
+    'Lynde Shores, Whitby',
+    'Cootes Paradise, Hamilton',
+    'Point Pelee National Park, ON',
+    'Algonquin Provincial Park, ON',
+    "Presqu'ile Provincial Park, ON",
+    'Long Point, ON',
+    'Rondeau Provincial Park, ON',
+    'Hillman Marsh, ON',
+    'Pelee Island, ON',
+    'Bruce Peninsula National Park, ON',
+    'Killarney Provincial Park, ON',
+    // Lakes and rivers
+    'Lake Ontario',
+    'Lake Erie',
+    'Lake Huron',
+    'Lake Simcoe, ON',
+    'Lake Scugog, ON',
+    'Rice Lake, ON',
+    'Lake St. Clair, ON',
+    'Kawartha Lakes, ON',
+    'Lake Nipissing, ON',
+    'Lake Muskoka, ON',
+    'Lake Joseph, ON',
+    'Lake Rosseau, ON',
+    'Georgian Bay, ON',
+    'Grand River, ON',
+    'Ottawa River, ON',
+    'St. Lawrence River, ON',
+    // Airports
+    'Toronto Pearson (YYZ)',
+    'Billy Bishop (YTZ)',
+    'John C. Munro Hamilton (YHM)',
+    'Ottawa Macdonald-Cartier (YOW)',
+    'Region of Waterloo (YKF)',
+    'London (YXU)',
+    'Montreal-Trudeau (YUL)',
+    'Vancouver (YVR)',
+    'Calgary (YYC)',
+  ]
+  const unique = [...new Set(locations)].sort((a, b) => a.localeCompare(b))
+  console.log(`Locations: ${unique.length} starter suggestions`)
+  writeJson('locations.json', unique)
+  return unique
+}
+
+// ---------------------------------------------------------------------------
 // Run + sanity checks against the current demo entries
 // ---------------------------------------------------------------------------
 const birds = await buildBirds()
 const fish = await buildFish()
 const aircraft = await buildAircraft()
 const airlines = await buildAirlines()
+buildLocations()
 
 const checks = [
   ['birding', birds, 'Northern Cardinal', 'Cardinalis cardinalis'],

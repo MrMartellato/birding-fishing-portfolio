@@ -69,8 +69,14 @@ The admin forms suggest names as you type and fill in the matching scientific na
 | `fishing.json` | ~220 fish species (common + scientific name + aliases) | [FishRadar fishing-species-catalog](https://github.com/linkanlabs-ctrl/fishing-species-catalog) (CC BY 4.0) plus curated North American species |
 | `aircraft.json` | ~260 aircraft types + codes/aliases | [OpenFlights](https://openflights.org/data.php) `planes.dat` (ODbL) plus curated types |
 | `airlines.json` | ~1,250 active airlines + codes/country | [OpenFlights](https://openflights.org/data.php) `airlines.dat` (ODbL) plus a few Canadian carriers |
+| `locations.json` | ~67 starter places (Ontario / Canada cities, parks, lakes, airports) | Curated in `scripts/build-catalog.mjs` |
 
 Rebuild them with `npm run build:catalog` (needs network access; commit the resulting JSON). Typing something that isn't in a catalog still works — the fields remain free text.
+
+### Location autocomplete + EXIF prefill
+
+- The photo field is the first step of the upload form. When a photo is chosen, EXIF is read **in the browser** (via `exifr`): `DateTimeOriginal` fills the capture date and GPS coordinates are reverse-geocoded through `/api/geocode` (BigDataCloud, server-side) into a general place name like `Toronto, ON`.
+- The Location field autocompletes from places already used in the photo library (`GET /api/locations`) merged with `locations.json`, so suggestions grow as you add photos.
 
 ## Scripts
 

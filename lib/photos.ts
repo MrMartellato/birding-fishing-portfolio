@@ -148,6 +148,19 @@ export async function getPhotoById(id: string): Promise<Photo | null> {
   return rows[0] ? rowToPhoto(rows[0]) : null
 }
 
+/** Distinct non-empty locations already used, most-used first. */
+export async function getDistinctLocations(): Promise<string[]> {
+  const sql = getSql()
+  const rows = (await sql.query(
+    `SELECT location, count(*)::int AS count
+       FROM photos
+      WHERE location IS NOT NULL AND btrim(location) <> ''
+      GROUP BY location
+      ORDER BY count DESC, location ASC`
+  )) as unknown as { location: string; count: number }[]
+  return rows.map((row) => row.location)
+}
+
 /**
  * Called after the browser has uploaded an original to the private R2 bucket.
  * Pulls the original, generates web derivatives, reads EXIF and writes the row.
