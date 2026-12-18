@@ -494,17 +494,6 @@ body {
   transform: translateY(0);
 }
 
-/* Touch devices have no hover — always show the plate labels. */
-@media (hover: none) {
-  .drift-caption {
-    opacity: 1;
-    transform: none;
-  }
-  .drift-card::after {
-    opacity: 1;
-  }
-}
-
 /* ------------------------------------------------------------------ */
 /*  Specimen viewer (modal)                                            */
 /* ------------------------------------------------------------------ */
