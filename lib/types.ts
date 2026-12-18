@@ -73,3 +73,24 @@ export type GroupedPhoto = {
   photoCount: number
   allPhotos: Photo[]
 }
+
+/**
+ * One card/row in the gallery. In stacked mode it represents a species
+ * (cover photo = latest); in expanded mode each photo is its own item.
+ */
+export type GalleryItem = {
+  key: string
+  speciesKey: string
+  species: string
+  scientificName: string
+  category: Category
+  photo: Photo
+  group: GroupedPhoto
+  /** Caption line, e.g. "First seen Jun 2025" or "Taken Jun 30, 2025" */
+  dateLabel: string
+  /** Lowercase version used in aria-label descriptions */
+  dateAria: string
+  /** Number of photos in the species stack (1 when expanded) */
+  stackCount: number
+  showLatestLifer: boolean
+}

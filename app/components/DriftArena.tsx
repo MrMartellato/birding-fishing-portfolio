@@ -2,15 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { CategoryMeta } from '@/lib/categories'
-import { formatMonthYear } from '@/lib/format'
-import type { GroupedPhoto, Photo } from '@/lib/types'
+import type { GalleryItem, GroupedPhoto, Photo } from '@/lib/types'
 import { FramesIcon, MapPinIcon } from './icons'
 import PhotoImage from './PhotoImage'
 
 type DriftArenaProps = {
-  items: GroupedPhoto[]
+  items: GalleryItem[]
   meta: CategoryMeta
-  latestLiferKey: string | null
   onOpen: (group: GroupedPhoto, photo: Photo) => void
 }
 
@@ -65,7 +63,7 @@ const HOVER_EXTRA = 0.16
  * cards plus hover clearance doesn't fit, the whole row shrinks slightly so
  * spacing stays even instead of crowding one side.
  */
-function computeLayout(items: GroupedPhoto[], width: number): Layout {
+function computeLayout(items: GalleryItem[], width: number): Layout {
   if (width <= 0 || items.length === 0) return { slots: [], height: 0 }
 
   const compact = width < 640
@@ -97,7 +95,7 @@ function computeLayout(items: GroupedPhoto[], width: number): Layout {
     const cards: RowCard[] = rowItems.map((item, i) => {
       const index = row * cols + i
       const rng = makeRng(hashString(item.key) ^ 0x9e3779b9)
-      const photo = item.latestPhoto
+      const photo = item.photo
       const aspect =
         photo && photo.width > 0 && photo.height > 0 ? photo.width / photo.height : 0.8
       // Width grows with aspect ratio (area stays roughly constant relative to
@@ -203,7 +201,7 @@ function computeLayout(items: GroupedPhoto[], width: number): Layout {
   return { slots, height: cursor + padBottom }
 }
 
-export default function DriftArena({ items, meta, latestLiferKey, onOpen }: DriftArenaProps) {
+export default function DriftArena({ items, meta, onOpen }: DriftArenaProps) {
   const arenaRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
@@ -244,8 +242,8 @@ export default function DriftArena({ items, meta, latestLiferKey, onOpen }: Drif
           if (!entry) return null
           const { slot, index } = entry
           const active = activeKey === item.key
-          const isLatestLifer = latestLiferKey === item.key
-          const cover = item.latestPhoto
+          const isLatestLifer = item.showLatestLifer
+          const cover = item.photo
           const airline = cover.airline
 
           const slotStyle: CSSProperties = {
@@ -277,15 +275,15 @@ export default function DriftArena({ items, meta, latestLiferKey, onOpen }: Drif
                     type="button"
                     className={`drift-card ${active ? 'is-active' : ''}`}
                     style={cardStyle}
-                    aria-label={`Open ${item.species}${item.scientificName ? `, ${item.scientificName}` : ''}${airline ? `, ${airline}` : ''} — first seen ${formatMonthYear(item.dateFirstCaptured)}${cover.location ? ` in ${cover.location}` : ''}, ${item.photoCount} ${item.photoCount === 1 ? 'photo' : 'photos'}`}
+                    aria-label={`Open ${item.species}${item.scientificName ? `, ${item.scientificName}` : ''}${airline ? `, ${airline}` : ''} — ${item.dateAria}${cover.location ? ` in ${cover.location}` : ''}${item.stackCount > 1 ? `, ${item.stackCount} photos` : ''}`}
                     onMouseEnter={() => setHoveredKey(item.key)}
                     onMouseLeave={() => setHoveredKey((prev) => (prev === item.key ? null : prev))}
                     onFocus={() => setHoveredKey(item.key)}
                     onBlur={() => setHoveredKey((prev) => (prev === item.key ? null : prev))}
-                    onClick={() => onOpen(item, item.latestPhoto)}
+                    onClick={() => onOpen(item.group, item.photo)}
                   >
                     <PhotoImage
-                      photo={item.latestPhoto}
+                      photo={cover}
                       alt={item.species}
                       sizes="(min-width: 1024px) 280px, (min-width: 640px) 30vw, 45vw"
                       loading={index < 4 ? 'eager' : 'lazy'}
@@ -298,10 +296,10 @@ export default function DriftArena({ items, meta, latestLiferKey, onOpen }: Drif
                       </span>
                     )}
 
-                    {item.photoCount > 1 && (
+                    {item.stackCount > 1 && (
                       <span className="absolute right-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/50 px-2.5 py-1 font-mono text-[10px] text-white/85 backdrop-blur-md">
                         <FramesIcon className="h-3 w-3" />
-                        {item.photoCount}
+                        {item.stackCount}
                       </span>
                     )}
 
@@ -321,10 +319,8 @@ export default function DriftArena({ items, meta, latestLiferKey, onOpen }: Drif
                           <span className="text-white/55"> · {airline}</span>
                         ) : null}
                       </span>
-                      <span className="mt-2 flex items-center gap-1.5 whitespace-nowrap font-mono text-[8px] uppercase tracking-[0.14em] text-white/55 sm:text-[9px]">
-                        <span>First seen</span>
-                        <span className="text-white/30">·</span>
-                        <span>{formatMonthYear(item.dateFirstCaptured)}</span>
+                      <span className="mt-2 block truncate font-mono text-[8px] uppercase tracking-[0.14em] text-white/55 sm:text-[9px]">
+                        {item.dateLabel}
                       </span>
                       {cover.location && (
                         <span className="mt-1 flex items-center gap-1.5 font-mono text-[8px] uppercase tracking-[0.14em] text-white/50 sm:text-[9px]">

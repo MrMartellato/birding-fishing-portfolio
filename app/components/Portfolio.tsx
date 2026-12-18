@@ -3,9 +3,25 @@
 import { useMemo, useRef, useState, type ComponentType, type CSSProperties, type PointerEvent, type SVGProps } from 'react'
 import Link from 'next/link'
 import { CATEGORY_META } from '@/lib/categories'
-import { formatCount, formatMonthYear } from '@/lib/format'
-import { groupPhotosBySpecies, latestLiferKey, SORT_OPTIONS, sortGroups, type SortMode } from '@/lib/group'
-import { CATEGORIES, type Category, type GroupedPhoto, type Photo } from '@/lib/types'
+import { formatCount, formatMonthYear, formatShortDate } from '@/lib/format'
+import {
+  defaultSortDirection,
+  flattenGroupPhotos,
+  groupPhotosBySpecies,
+  latestLiferKey,
+  SORT_OPTIONS,
+  sortGroups,
+  sortPhotoEntries,
+  type SortDirection,
+  type SortMode,
+} from '@/lib/group'
+import {
+  CATEGORIES,
+  type Category,
+  type GalleryItem,
+  type GroupedPhoto,
+  type Photo,
+} from '@/lib/types'
 import Ambient from './Ambient'
 import DriftArena from './DriftArena'
 import IndexLedger from './IndexLedger'
@@ -16,6 +32,7 @@ import {
   DriftIcon,
   FeatherIcon,
   FishIcon,
+  FramesIcon,
   IndexIcon,
   PlaneIcon,
   SearchIcon,
@@ -44,6 +61,8 @@ export default function Portfolio({ photos }: { photos: Photo[] }) {
   const [category, setCategory] = useState<Category>('birding')
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortMode>('recent')
+  const [sortDirection, setSortDirection] = useState<SortDirection>('desc')
+  const [expandStacks, setExpandStacks] = useState(false)
   const [view, setView] = useState<ViewMode>('drift')
   const [visibleCount, setVisibleCount] = useState(DRIFT_PAGE_SIZE)
   const [selection, setSelection] = useState<Selection>(null)
@@ -93,8 +112,44 @@ export default function Portfolio({ photos }: { photos: Photo[] }) {
             )
         )
       : categoryGroups
-    return sortGroups(filtered, sort)
-  }, [categoryGroups, query, sort])
+    return sortGroups(filtered, sort, sortDirection)
+  }, [categoryGroups, query, sort, sortDirection])
+
+  // Turn species groups into gallery items: one per species (stacked) or one
+  // per individual photo when "Expand stacks" is on.
+  const galleryItems: GalleryItem[] = useMemo(() => {
+    if (!expandStacks) {
+      return filteredSorted.map((group) => ({
+        key: group.key,
+        speciesKey: group.key,
+        species: group.species,
+        scientificName: group.scientificName,
+        category: group.category,
+        photo: group.latestPhoto,
+        group,
+        dateLabel: `First seen ${formatMonthYear(group.dateFirstCaptured)}`,
+        dateAria: `first seen ${formatMonthYear(group.dateFirstCaptured)}`,
+        stackCount: group.photoCount,
+        showLatestLifer: group.key === liferKey,
+      }))
+    }
+
+    return sortPhotoEntries(flattenGroupPhotos(filteredSorted), sort, sortDirection).map(
+      ({ group, photo }) => ({
+        key: photo.id,
+        speciesKey: group.key,
+        species: group.species,
+        scientificName: group.scientificName,
+        category: group.category,
+        photo,
+        group,
+        dateLabel: `Taken ${formatShortDate(photo.dateCaptured)}`,
+        dateAria: `taken ${formatShortDate(photo.dateCaptured)}`,
+        stackCount: 1,
+        showLatestLifer: group.key === liferKey && photo.id === group.latestPhoto.id,
+      })
+    )
+  }, [expandStacks, filteredSorted, sort, sortDirection, liferKey])
 
   const selectedGroup = selection ? categoryGroups.find((g) => g.key === selection.key) || null : null
   const selectedPhoto = selectedGroup
@@ -117,6 +172,18 @@ export default function Portfolio({ photos }: { photos: Photo[] }) {
 
   const updateSort = (value: SortMode) => {
     setSort(value)
+    setSortDirection(defaultSortDirection(value))
+    setVisibleCount(DRIFT_PAGE_SIZE)
+  }
+
+  const updateSortDirection = (value: SortDirection) => {
+    if (value === sortDirection) return
+    setSortDirection(value)
+    setVisibleCount(DRIFT_PAGE_SIZE)
+  }
+
+  const toggleExpandStacks = () => {
+    setExpandStacks((prev) => !prev)
     setVisibleCount(DRIFT_PAGE_SIZE)
   }
 
@@ -148,8 +215,8 @@ export default function Portfolio({ photos }: { photos: Photo[] }) {
     ['--accent-2-rgb' as string]: hexToRgb(meta.accent2),
   } as CSSProperties
 
-  const visibleItems = filteredSorted.slice(0, visibleCount)
-  const remaining = filteredSorted.length - visibleItems.length
+  const visibleItems = galleryItems.slice(0, visibleCount)
+  const remaining = galleryItems.length - visibleItems.length
   const CategoryEmptyIcon = CATEGORY_ICONS[category]
   const trimmedQuery = query.trim()
 
@@ -216,12 +283,11 @@ export default function Portfolio({ photos }: { photos: Photo[] }) {
 
             {/* Collection switcher + controls */}
             <section className="mt-10 sm:mt-12">
-              <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-                <div
-                  role="tablist"
-                  aria-label="Collections"
-                  className="no-scrollbar -mb-px flex items-end gap-1 overflow-x-auto border-b border-white/10 sm:gap-2"
-                >
+              <div
+                role="tablist"
+                aria-label="Collections"
+                className="no-scrollbar flex items-end gap-1 overflow-x-auto border-b border-white/10 sm:gap-2"
+              >
                   {CATEGORIES.map((c) => {
                     const cm = CATEGORY_META[c]
                     const Icon = CATEGORY_ICONS[c]
@@ -255,9 +321,9 @@ export default function Portfolio({ photos }: { photos: Photo[] }) {
                       </button>
                     )
                   })}
-                </div>
+              </div>
 
-                <div className="flex flex-wrap items-center gap-2.5 pb-1 lg:pb-3">
+              <div className="mt-4 flex flex-wrap items-center gap-2.5">
                   {/* Search */}
                   <div className="relative w-full min-w-[180px] sm:w-64">
                     <label htmlFor="species-search" className="sr-only">
@@ -288,7 +354,7 @@ export default function Portfolio({ photos }: { photos: Photo[] }) {
                   {/* Sort */}
                   <div className="relative">
                     <label htmlFor="sort-mode" className="sr-only">
-                      Sort species
+                      Sort by
                     </label>
                     <select
                       id="sort-mode"
@@ -314,6 +380,44 @@ export default function Portfolio({ photos }: { photos: Photo[] }) {
                     >
                       <path d="m6 9 6 6 6-6" />
                     </svg>
+                  </div>
+
+                  {/* Sort direction */}
+                  <div
+                    className="inline-flex h-10 items-center rounded-full border border-white/10 bg-white/[0.04] p-1"
+                    role="group"
+                    aria-label="Sort direction"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={sortDirection === 'asc'}
+                      aria-label="Sort ascending"
+                      title="Ascending"
+                      onClick={() => updateSortDirection('asc')}
+                      className={`inline-flex h-8 items-center gap-1 rounded-full px-3 text-xs font-semibold transition-all duration-300 ${
+                        sortDirection === 'asc'
+                          ? 'bg-[color:var(--accent)] text-ink-950 shadow-sm'
+                          : 'text-white/50 hover:text-white/85'
+                      }`}
+                    >
+                      <span aria-hidden="true">↑</span>
+                      Asc
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={sortDirection === 'desc'}
+                      aria-label="Sort descending"
+                      title="Descending"
+                      onClick={() => updateSortDirection('desc')}
+                      className={`inline-flex h-8 items-center gap-1 rounded-full px-3 text-xs font-semibold transition-all duration-300 ${
+                        sortDirection === 'desc'
+                          ? 'bg-[color:var(--accent)] text-ink-950 shadow-sm'
+                          : 'text-white/50 hover:text-white/85'
+                      }`}
+                    >
+                      <span aria-hidden="true">↓</span>
+                      Desc
+                    </button>
                   </div>
 
                   {/* View toggle */}
@@ -345,7 +449,22 @@ export default function Portfolio({ photos }: { photos: Photo[] }) {
                       Index
                     </button>
                   </div>
-                </div>
+
+                  {/* Stack toggle */}
+                  <button
+                    type="button"
+                    aria-pressed={expandStacks}
+                    onClick={toggleExpandStacks}
+                    title="Show every photo as its own card instead of stacking photos by species"
+                    className={`inline-flex h-10 items-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition-all duration-300 ${
+                      expandStacks
+                        ? 'border-[rgb(var(--accent-rgb)/0.6)] bg-[rgb(var(--accent-rgb)/0.16)] text-[color:var(--accent)]'
+                        : 'border-white/10 bg-white/[0.04] text-white/60 hover:border-white/25 hover:text-white/90'
+                    }`}
+                  >
+                    <FramesIcon className="h-3.5 w-3.5" />
+                    Expand stacks
+                  </button>
               </div>
 
               {/* Result summary (search) */}
@@ -389,12 +508,7 @@ export default function Portfolio({ photos }: { photos: Photo[] }) {
                 />
               ) : view === 'drift' ? (
                 <>
-                  <DriftArena
-                    items={visibleItems}
-                    meta={meta}
-                    latestLiferKey={liferKey}
-                    onOpen={openPhoto}
-                  />
+                  <DriftArena items={visibleItems} meta={meta} onOpen={openPhoto} />
 
                   {remaining > 0 ? (
                     <div className="mt-6 flex flex-col items-center gap-3">
@@ -406,7 +520,7 @@ export default function Portfolio({ photos }: { photos: Photo[] }) {
                         Show {Math.min(DRIFT_PAGE_SIZE, remaining)} more
                       </button>
                       <p className="font-mono text-[9px] uppercase tracking-[0.2em] text-white/30">
-                        Showing {visibleItems.length} of {filteredSorted.length}
+                        Showing {visibleItems.length} of {galleryItems.length}
                       </p>
                     </div>
                   ) : (
@@ -417,9 +531,9 @@ export default function Portfolio({ photos }: { photos: Photo[] }) {
                 </>
               ) : (
                 <IndexLedger
-                  items={filteredSorted}
+                  items={galleryItems}
                   meta={meta}
-                  latestLiferKey={liferKey}
+                  expanded={expandStacks}
                   onOpen={openPhoto}
                 />
               )}
