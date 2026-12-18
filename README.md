@@ -73,12 +73,16 @@ The admin forms suggest names as you type and fill in the matching scientific na
 | File | Entries | Source |
 | --- | --- | --- |
 | `birding.json` | ~11,200 bird species (common + scientific name) | eBird/Clements taxonomy (Cornell Lab of Ornithology) |
-| `fishing.json` | ~220 fish species (common + scientific name + aliases) | [FishRadar fishing-species-catalog](https://github.com/linkanlabs-ctrl/fishing-species-catalog) (CC BY 4.0) plus curated North American species |
+| `fishing.json` | ~1,000 fish species observed in Ontario & Canada (common + scientific name + aliases) | [iNaturalist](https://www.inaturalist.org/) API — ray-finned fishes observed in Ontario and Canada — plus curated angler aliases and aliases carried over from [FishRadar fishing-species-catalog](https://github.com/linkanlabs-ctrl/fishing-species-catalog) (CC BY 4.0) |
 | `aircraft.json` | ~260 aircraft types + codes/aliases | [OpenFlights](https://openflights.org/data.php) `planes.dat` (ODbL) plus curated types |
 | `airlines.json` | ~1,250 active airlines + codes/country | [OpenFlights](https://openflights.org/data.php) `airlines.dat` (ODbL) plus a few Canadian carriers |
 | `locations.json` | ~67 starter places (Ontario / Canada cities, parks, lakes, airports) | Curated in `scripts/build-catalog.mjs` |
 
 Rebuild them with `npm run build:catalog` (needs network access; commit the resulting JSON). Typing something that isn't in a catalog still works — the fields remain free text.
+
+Notes on the species sources:
+- **Fish** use iNaturalist's current taxonomy and common names for species observed in Ontario (411) and Canada (1,015; Ontario is a subset). Scientific names follow iNaturalist (e.g. Largemouth Bass = *Micropterus nigricans*). The build fetches from the public iNaturalist API (no key, ~1 request/second), and if the FishRadar alias source is unreachable it falls back to the curated aliases only.
+- **Birds** intentionally stay on eBird/Clements rather than iNaturalist: it is the taxonomy birders and eBird checklists use, covers all ~11,200 species worldwide, and uses birder-standard English names (iNaturalist differs on spelling/splits for some species, e.g. "Grey" vs "Gray", "Willet" vs "Saltmarsh Willet").
 
 ### Location autocomplete + EXIF prefill
 

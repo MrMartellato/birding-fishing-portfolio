@@ -6,7 +6,9 @@
  *
  * Sources:
  *  - Birds: eBird/Clements taxonomy (eBird API, fallback to a v2025 mirror)
- *  - Fish:  FishRadar fishing-species-catalog (CC BY 4.0) + curated North American additions
+ *  - Fish:  iNaturalist API — ray-finned fish species observed in Ontario and Canada
+ *           (current taxonomy + common names), with curated angler aliases and
+ *           aliases carried over from FishRadar fishing-species-catalog (CC BY 4.0)
  *  - Aircraft / airlines: OpenFlights planes.dat & airlines.dat (ODbL) + small curated additions
  *
  * The generated JSON is committed so builds and the site never depend on these
@@ -19,6 +21,7 @@ const OUT_DIR = path.join(process.cwd(), 'public', 'catalog')
 fs.mkdirSync(OUT_DIR, { recursive: true })
 
 const USER_AGENT = 'life-list-catalog-builder/1.0'
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 async function fetchText(url) {
   const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } })
@@ -117,112 +120,164 @@ async function buildBirds() {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Fish — FishRadar catalog + curated common North American species
+// 2. Fish — iNaturalist: ray-finned fishes (Actinopterygii) observed in
+//    Ontario and Canada, with curated + legacy FishRadar aliases
 // ---------------------------------------------------------------------------
-async function buildFish() {
-  const raw = JSON.parse(
-    await fetchText('https://raw.githubusercontent.com/linkanlabs-ctrl/fishing-species-catalog/main/data/species.json')
-  )
+const INAT_API = 'https://api.inaturalist.org/v1'
+const INAT_RAY_FINNED_FISH = 47178
 
-  // Generic / duplicate entries from the source catalog we don't want to offer
-  const DROP_ENGLISH = new Set([
-    'Crappie',
-    'Pacific Salmon',
-    'Rockfish',
-    'European Carp',
-    'Pacific Blue Marlin',
-    'Spotted Sea Trout',
-    'Yellowtail Kingfish',
-    'Steelhead',
-    'Kokanee Salmon',
-    'Atlantic Yellowfin Tuna',
-    'Pacific Albacore',
-  ])
-  const RENAME = { 'Pike-perch': 'Zander' }
+async function fetchJson(url) {
+  let lastError
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } })
+    if (res.status === 429 || res.status >= 500) {
+      lastError = new Error(`GET ${url} -> ${res.status}`)
+      await sleep(2000 * (attempt + 1))
+      continue
+    }
+    if (!res.ok) throw new Error(`GET ${url} -> ${res.status}`)
+    return res.json()
+  }
+  throw lastError
+}
+
+async function inatPlaceId(query, match) {
+  const data = await fetchJson(`${INAT_API}/places/autocomplete?q=${encodeURIComponent(query)}&per_page=10`)
+  const place = (data.results || []).find(match)
+  if (!place) throw new Error(`iNaturalist place not found: ${query}`)
+  return place.id
+}
+
+/** Species-rank taxa observed for a taxon within a place (paginated). */
+async function inatObservedSpecies(taxonId, placeId) {
+  const species = new Map()
+  let fetched = 0
+  let total = Infinity
+  for (let page = 1; fetched < total && page <= 20; page++) {
+    if (page > 1) await sleep(1100) // stay well inside iNaturalist's rate limit
+    const data = await fetchJson(
+      `${INAT_API}/observations/species_counts?taxon_id=${taxonId}&place_id=${placeId}&per_page=200&page=${page}`
+    )
+    const results = data.results || []
+    total = data.total_results ?? 0
+    fetched += results.length
+    for (const item of results) {
+      const taxon = item.taxon
+      if (!taxon || taxon.rank !== 'species' || !taxon.name || taxon.is_active === false) continue
+      species.set(taxon.id, taxon)
+    }
+    if (results.length === 0) break
+  }
+  return [...species.values()]
+}
+
+async function buildFish() {
+  const ontarioId = await inatPlaceId('Ontario', (p) => p.name === 'Ontario' && p.place_type === 103)
+  await sleep(1100)
+  const canadaId = await inatPlaceId('Canada', (p) => p.name === 'Canada' && p.place_type === 12)
+  await sleep(1100)
+
+  const observed = new Map()
+  for (const [label, placeId] of [
+    ['Ontario', ontarioId],
+    ['Canada', canadaId],
+  ]) {
+    const taxa = await inatObservedSpecies(INAT_RAY_FINNED_FISH, placeId)
+    await sleep(1100)
+    for (const taxon of taxa) observed.set(taxon.id, taxon)
+    console.log(`iNaturalist ${label}: ${taxa.length} fish species observed`)
+  }
 
   const bySci = new Map()
-  const cleanWord = (value) => value.trim().toLowerCase()
-
-  const add = (common, scientific, aliases = []) => {
+  const keyByLabel = new Map()
+  for (const taxon of observed.values()) {
+    const scientific = taxon.name.trim()
+    const common = (taxon.preferred_common_name || '').trim()
+    const label = common || scientific
     const key = scientific.toLowerCase()
-    let entry = bySci.get(key)
-    if (!entry) {
-      entry = { common, scientific, aliases: new Set() }
-      bySci.set(key, entry)
-    }
-    for (const alias of aliases) {
-      const value = String(alias || '').trim()
-      if (!value) continue
-      if (cleanWord(value) === cleanWord(entry.common)) continue
-      if (cleanWord(value) === cleanWord(entry.scientific)) continue
-      entry.aliases.add(value)
-    }
+    bySci.set(key, { label, scientific, aliases: new Set() })
+    keyByLabel.set(label.toLowerCase(), key)
+    keyByLabel.set(key, key)
   }
 
-  for (const item of raw) {
-    if (!item.english || !item.scientific) continue
-    if (/ spp\.?$/i.test(item.scientific)) continue
-    if (DROP_ENGLISH.has(item.english)) continue
-    add(RENAME[item.english] || item.english, item.scientific, item.aliases || [])
+  const addAlias = (sciKey, alias) => {
+    const entry = bySci.get(sciKey)
+    if (!entry) return
+    const value = String(alias || '').trim()
+    if (!value) return
+    const lowered = value.toLowerCase()
+    if (lowered === entry.label.toLowerCase() || lowered === entry.scientific.toLowerCase()) return
+    for (const existing of entry.aliases) {
+      if (existing.toLowerCase() === lowered) return
+    }
+    entry.aliases.add(value)
   }
 
-  // Curated North American game / freshwater fish missing from the source list
-  const EXTRA = [
-    ['Black Crappie', 'Pomoxis nigromaculatus', ['Crappie', 'Calico Bass']],
-    ['White Crappie', 'Pomoxis annularis', ['Crappie']],
-    ['Pumpkinseed', 'Lepomis gibbosus', ['Pumpkinseed Sunfish', 'Punky']],
-    ['Green Sunfish', 'Lepomis cyanellus', []],
-    ['Redear Sunfish', 'Lepomis microlophus', ['Shellcracker']],
-    ['Redbreast Sunfish', 'Lepomis auritus', []],
-    ['Rock Bass', 'Ambloplites rupestris', ['Rockbass', 'Goggle-eye']],
-    ['Warmouth', 'Lepomis gulosus', []],
-    ['Yellow Bullhead', 'Ameiurus natalis', []],
-    ['Brown Bullhead', 'Ameiurus nebulosus', []],
-    ['Black Bullhead', 'Ameiurus melas', []],
-    ['Flathead Catfish', 'Pylodictis olivaris', ['Shovelhead Catfish']],
-    ['Sauger', 'Sander canadensis', []],
-    ['Burbot', 'Lota lota', ['Ling']],
-    ['Lake Sturgeon', 'Acipenser fulvescens', []],
-    ['Lake Whitefish', 'Coregonus clupeaformis', []],
-    ['Cisco', 'Coregonus artedi', ['Lake Herring']],
-    ['Dolly Varden', 'Salvelinus malma', []],
-    ['Golden Trout', 'Oncorhynchus aguabonita', []],
-    ['American Eel', 'Anguilla rostrata', []],
-    ['American Shad', 'Alosa sapidissima', []],
-    ['Alewife', 'Alosa pseudoharengus', []],
-    ['Gizzard Shad', 'Dorosoma cepedianum', []],
-    ['White Sucker', 'Catostomus commersonii', []],
-    ['Longnose Sucker', 'Catostomus catostomus', []],
-    ['Bowfin', 'Amia calva', ['Dogfish']],
-    ['Longnose Gar', 'Lepisosteus osseus', []],
-    ['Mooneye', 'Hiodon tergisus', []],
-    ['Goldeye', 'Hiodon alosoides', []],
-    ['Freshwater Drum', 'Aplodinotus grunniens', ['Sheepshead']],
-    ['White Perch', 'Morone americana', []],
-    ['Chain Pickerel', 'Esox niger', ['Eastern Chain Pickerel']],
-  ]
-  for (const [common, scientific, aliases] of EXTRA) add(common, scientific, aliases)
-
-  // Useful aliases for existing entries
-  const EXTRA_ALIASES = {
+  // Common alternate names used by anglers (includes the earlier curated list).
+  const CURATED_ALIASES = {
     'Oncorhynchus mykiss': ['Steelhead', 'Steelhead Trout'],
     'Oncorhynchus nerka': ['Kokanee', 'Kokanee Salmon'],
-    'Cynoscion nebulosus': ['Spotted Sea Trout'],
-    'Seriola lalandi': ['Yellowtail Kingfish'],
-    'Cyprinus carpio': ['European Carp'],
-    'Sander lucioperca': ['Pike-perch'],
+    'Oncorhynchus clarkii': ['Cutthroat Trout', 'Cutthroat'],
+    'Cyprinus carpio': ['Common Carp', 'European Carp'],
     'Salvelinus fontinalis': ['Speckled Trout', 'Brookie'],
     'Sander vitreus': ['Pickerel', 'Yellow Pickerel'],
-    'Perca flavescens': ['Yellow Perch', 'Perch'],
+    'Perca flavescens': ['Perch', 'American Perch'],
     'Esox masquinongy': ['Muskie'],
-    'Micropterus salmoides': ['Bucketmouth'],
+    'Micropterus nigricans': ['Bucketmouth', 'Largemouth', 'Black bass'],
+    'Micropterus dolomieu': ['Smallmouth', 'Bronzeback'],
+    'Pomoxis nigromaculatus': ['Crappie', 'Calico Bass'],
+    'Pomoxis annularis': ['Crappie'],
+    'Lepomis gibbosus': ['Pumpkinseed Sunfish', 'Punky'],
+    'Lepomis microlophus': ['Shellcracker'],
+    'Ambloplites rupestris': ['Rockbass', 'Goggle-eye'],
+    'Pylodictis olivaris': ['Shovelhead Catfish'],
+    'Lota lota': ['Ling'],
+    'Coregonus artedi': ['Lake Herring'],
+    'Coregonus lavaretus': ['European Whitefish'],
+    'Amia calva': ['Dogfish'],
+    'Aplodinotus grunniens': ['Sheepshead'],
+    'Esox niger': ['Eastern Chain Pickerel'],
+    'Semotilus atromaculatus': ['Common Creek Chub'],
+    'Morone saxatilis': ['Striper'],
+    'Pollachius pollachius': ['Pollock'],
+    'Boreogadus saida': ['Polar Cod'],
+    'Coryphaena hippurus': ['Mahi-Mahi'],
+    'Cymatogaster aggregata': ['Shiner Perch'],
   }
-  for (const [scientific, aliases] of Object.entries(EXTRA_ALIASES)) {
-    add(bySci.get(scientific.toLowerCase())?.common || scientific, scientific, aliases)
+  for (const [scientific, aliases] of Object.entries(CURATED_ALIASES)) {
+    for (const alias of aliases) addAlias(scientific.toLowerCase(), alias)
+  }
+
+  // Legacy scientific names that now map to a different accepted name.
+  const LEGACY_SCIENTIFIC_NAMES = {
+    'micropterus salmoides': 'micropterus nigricans', // Largemouth Bass (pre-2025 name)
+  }
+
+  // Carry over multilingual / regional aliases (and old common names) from the
+  // FishRadar catalog (CC BY 4.0) for species that are in the iNat list.
+  try {
+    const radar = JSON.parse(
+      await fetchText('https://raw.githubusercontent.com/linkanlabs-ctrl/fishing-species-catalog/main/data/species.json')
+    )
+    let carried = 0
+    for (const item of radar) {
+      if (!item.english || !item.scientific) continue
+      if (/ spp\.?$/i.test(item.scientific)) continue
+      const legacySci = item.scientific.trim().toLowerCase()
+      const mapped = LEGACY_SCIENTIFIC_NAMES[legacySci] || legacySci
+      const target = bySci.has(mapped) ? mapped : keyByLabel.get(item.english.trim().toLowerCase())
+      if (!target) continue
+      addAlias(target, item.english)
+      for (const alias of item.aliases || []) addAlias(target, alias)
+      carried++
+    }
+    console.log(`Fish aliases: carried over from FishRadar for ${carried} species`)
+  } catch (error) {
+    console.warn('FishRadar alias source unavailable, skipping:', error.message)
   }
 
   const fish = [...bySci.values()]
-    .map((entry) => [entry.common, entry.scientific, [...entry.aliases].join('|')])
+    .map((entry) => [entry.label, entry.scientific, [...entry.aliases].join('|')])
     .sort((a, b) => a[0].localeCompare(b[0]))
   console.log(`Fish: ${fish.length} species`)
   writeJson('fishing.json', fish)
@@ -467,11 +522,15 @@ const checks = [
   ['birding', birds, 'Belted Kingfisher', 'Megaceryle alcyon'],
   ['birding', birds, 'Cedar Waxwing', 'Bombycilla cedrorum'],
   ['birding', birds, 'Black-capped Chickadee', 'Poecile atricapillus'],
-  ['fishing', fish, 'Largemouth Bass', 'Micropterus salmoides'],
+  ['fishing', fish, 'Largemouth Bass', 'Micropterus nigricans'],
   ['fishing', fish, 'Smallmouth Bass', 'Micropterus dolomieu'],
   ['fishing', fish, 'Rainbow Trout', 'Oncorhynchus mykiss'],
   ['fishing', fish, 'Northern Pike', 'Esox lucius'],
   ['fishing', fish, 'Bluegill', 'Lepomis macrochirus'],
+  ['fishing', fish, 'Creek Chub', 'Semotilus atromaculatus'],
+  ['fishing', fish, 'Pumpkinseed', 'Lepomis gibbosus'],
+  ['fishing', fish, 'Walleye', 'Sander vitreus'],
+  ['fishing', fish, 'Coastal Cutthroat Trout', 'Oncorhynchus clarkii'],
   ['aircraft', aircraft, 'Boeing 737-800', 'B738'],
   ['aircraft', aircraft, 'Airbus A220-300', 'BCS3'],
   ['aircraft', aircraft, 'Airbus A321neo', 'A21N'],
