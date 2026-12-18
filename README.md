@@ -87,3 +87,4 @@ Rebuild them with `npm run build:catalog` (needs network access; commit the resu
 - `npm run db:migrate` — create/update the Postgres schema
 - `npm run build:catalog` — regenerate the autocomplete JSON in `public/catalog/`
 - `npm run seed:demo` — replace demo rows (`is_demo = true`) with freshly rendered demo photos; real photos are untouched
+- `npm run import:legacy -- "<old-project-dir>" [--clear-demo]` — import photos + metadata from the old Gemini-era site (`data/photos.json` + `public/uploads`) into Neon + R2; idempotent and optionally removes demo rows
