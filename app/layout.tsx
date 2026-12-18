@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from 'next'
-import Link from 'next/link'
 import { Fraunces, Manrope, IBM_Plex_Mono } from 'next/font/google'
 import './globals.css'
 
@@ -49,9 +48,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 text-xs text-white/40 sm:flex-row">
             <p className="font-mono uppercase tracking-[0.24em]">Eric Li</p>
             <div className="flex items-center gap-7">
-              <Link href="/admin" className="transition-colors hover:text-white/80">
-                Admin
-              </Link>
               <a
                 href="https://www.instagram.com/eric_li.arw"
                 target="_blank"

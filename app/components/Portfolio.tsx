@@ -186,15 +186,6 @@ export default function Portfolio({ photos }: { photos: Photo[] }) {
                 </span>
               </span>
             </Link>
-
-            <div className="flex items-center gap-4">
-              <Link
-                href="/admin"
-                className="rounded-full border border-white/15 bg-white/[0.04] px-4 py-2 text-xs font-medium text-white/75 transition-colors hover:border-white/30 hover:text-white"
-              >
-                Admin
-              </Link>
-            </div>
           </div>
         </header>
 
@@ -379,15 +370,7 @@ export default function Portfolio({ photos }: { photos: Photo[] }) {
                 <EmptyState
                   icon={<CategoryEmptyIcon className="h-6 w-6" />}
                   title="No photos yet"
-                  body={`Photos added on the admin page will show up here.`}
-                  action={
-                    <Link
-                      href="/admin"
-                      className="inline-flex items-center gap-2 rounded-full bg-[color:var(--accent)] px-5 py-2.5 text-sm font-semibold text-ink-950 transition-transform hover:scale-[1.03]"
-                    >
-                      Open admin
-                    </Link>
-                  }
+                  body="New photos will show up here once they're added."
                 />
               ) : filteredSorted.length === 0 ? (
                 <EmptyState
@@ -472,7 +455,7 @@ function EmptyState({
   icon: React.ReactNode
   title: string
   body: string
-  action: React.ReactNode
+  action?: React.ReactNode
 }) {
   return (
     <div className="flex min-h-[380px] flex-col items-center justify-center rounded-[28px] border border-dashed border-white/[0.12] bg-white/[0.02] px-6 text-center backdrop-blur-sm">
@@ -481,7 +464,7 @@ function EmptyState({
       </div>
       <h3 className="mt-5 font-display text-2xl text-cream sm:text-3xl">{title}</h3>
       <p className="mt-2 max-w-sm text-sm leading-relaxed text-white/50">{body}</p>
-      <div className="mt-6">{action}</div>
+      {action ? <div className="mt-6">{action}</div> : null}
     </div>
   )
 }
