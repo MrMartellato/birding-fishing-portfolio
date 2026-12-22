@@ -237,6 +237,17 @@ export default function Portfolio({ photos }: { photos: Photo[] }) {
       >
         <Ambient category={category} />
 
+        {/* Work-in-progress notice */}
+        <div className="relative z-50 border-b border-[rgb(var(--accent-rgb)/0.22)] bg-[rgb(var(--accent-rgb)/0.08)]">
+          <p className="mx-auto flex max-w-7xl items-center justify-center gap-2.5 px-5 py-2 text-center font-mono text-[10px] uppercase tracking-[0.18em] text-[color:var(--accent)] sm:px-8 sm:text-[11px]">
+            <span
+              className="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[color:var(--accent)]"
+              aria-hidden="true"
+            />
+            This website is still a work in progress — some things may change.
+          </p>
+        </div>
+
         {/* Navigation */}
         <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-ink-950/60 backdrop-blur-xl">
           <div className="mx-auto flex h-[68px] max-w-7xl items-center justify-between px-5 sm:px-8">
